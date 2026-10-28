@@ -905,6 +905,7 @@ footer {
 .river-layer.dim { opacity: 0.3; }
 .river-label { fill: #fff; font-weight: 700; pointer-events: none; paint-order: stroke; stroke: rgba(18, 6, 31, 0.75); stroke-width: 3px; }
 .river-axis { fill: #c9b8e0; font: 11px var(--font-body); }
+.river-year { stroke: rgba(201, 184, 224, 0.24); stroke-width: 1; }
 .river-host .web-empty { color: #c9b8e0; }
 .cmp-dates { display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem; margin: 0.2rem 0 0.7rem; }
 .cmp-dates label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--text-soft); }

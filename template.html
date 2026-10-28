@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,900;1,9..144,500&family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js" integrity="sha384-CjloA8y00+1SDAUkjs099PVfnY2KmDC2BZnws9kh8D/lX1s46w6EPhpXdqMfjK6i" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/dashboard.css" />
 </head>
 <body>
@@ -138,11 +138,11 @@
         <div class="anim-head">
           <h3>Taste river</h3>
           <div class="anim-controls">
-            <select id="river-count" aria-label="How many tags to show">
-              <option value="8">Top 8 tags</option>
-              <option value="12" selected>Top 12 tags</option>
-              <option value="16">Top 16 tags</option>
-              <option value="24">Top 24 tags</option>
+            <select id="river-count" aria-label="How many genres to show">
+              <option value="8">Top 8 genres</option>
+              <option value="12" selected>Top 12 genres</option>
+              <option value="16">Top 16 genres</option>
+              <option value="24">Top 24 genres</option>
             </select>
           </div>
         </div>
@@ -150,7 +150,7 @@
           <div class="river-host" id="river-host"></div>
           <div class="web-tip" id="river-tip" hidden></div>
         </div>
-        <p class="race-note">Stream width is how much you listened to each Last.fm tag. An artist counts toward all of its tags, so streams overlap. Hover a stream for details.</p>
+        <p class="race-note">Stream width shows listening by genre, in minutes or plays. Each classified artist contributes to one genre; artists without a genre are excluded. Hover a stream for details.</p>
       </div>
       <div class="chart-card chart-card--full chart-card--tall">
         <h3 id="h-month">Minutes by month</h3>

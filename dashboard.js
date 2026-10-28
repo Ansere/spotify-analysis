@@ -920,7 +920,7 @@ function raceTagEntities(artists) {
   }
   return [...byTag.values()]
     .sort((x, y) => y.ms - x.ms)
-    .map((e) => ({ ...e, days: [...e.days].map(([i, v]) => [i, v[0], v[1]]) }));
+    .map((e) => ({ ...e, days: [...e.days].sort((a, b) => a[0] - b[0]).map(([i, v]) => [i, v[0], v[1]]) }));
 }
 
 /** Entities feeding the race, after applying the tag and artist filters. */
@@ -943,10 +943,10 @@ function raceSource() {
 }
 
 /** Trailing `trail`-day sums of a daily series, or running totals when trail is 0. */
-function raceSums(dense, N, trail) {
+function raceSums(dense, N, trail, before = 0) {
   const out = new Float64Array(N);
   const pad = trail ? trail - 1 : 0;
-  let run = 0;
+  let run = trail ? 0 : before;
   if (trail) {
     for (let j = 0; j < pad; j++) run += dense[j];
     for (let k = 0; k < N; k++) {
@@ -1039,6 +1039,12 @@ function raceCandidates(ents, N, lo, view, trail, col, top) {
   } else {
     // minutes / plays / share: trailing sums (or running totals), updated as events enter and leave
     const sum = new Float64Array(E);
+    if (!trail) ents.forEach((e, ei) => {
+      for (const row of e.days) {
+        if (row[0] >= lo) break;
+        sum[ei] += row[col];
+      }
+    });
     for (let b = 0; b < B; b++) {
       for (let p = count[b]; p < count[b + 1]; p++) sum[evE[p]] += evV[p];
       if (trail && b - trail >= 0) for (let p = count[b - trail]; p < count[b - trail + 1]; p++) sum[evE[p]] -= evV[p];
@@ -1056,6 +1062,13 @@ function raceCandidates(ents, N, lo, view, trail, col, top) {
   return { indices, winner };
 }
 
+/** Stable identity colours survive date-range and filter changes. */
+function raceColorOf(id) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return `hsl(${(h >>> 0) % 360} 85% 63%)`;
+}
+
 function buildRaceData() {
   const lo = dayStrToOff(state.fromDay),
     hi = dayStrToOff(state.toDay);
@@ -1071,11 +1084,13 @@ function buildRaceData() {
   let totalSums = null; // all listening per day, for the share view
   if (view === "share") {
     const totalDense = new Float64Array(N + pad);
+    let totalBefore = 0;
     for (const row of DATA.series.day) {
       const j = dayOffFromSeriesRow(row) - (lo - pad);
       if (j >= 0 && j < totalDense.length) totalDense[j] += col === 2 ? row.n : row.ms;
+      else if (!trail && j < 0) totalBefore += col === 2 ? row.n : row.ms;
     }
-    totalSums = raceSums(totalDense, N, trail);
+    totalSums = raceSums(totalDense, N, trail, totalBefore);
   }
 
   // Every artist/track/album is considered; only those that ever reach the top get a full line.
@@ -1087,14 +1102,16 @@ function buildRaceData() {
     const e = ents[ei];
     const dense = new Float64Array(N + pad); // index 0 = day (lo - pad)
     let any = false;
+    let before = 0;
     for (const row of e.days) {
       const j = row[0] - (lo - pad);
       if (j >= 0 && j < dense.length) {
         dense[j] += row[col];
         any = true;
       }
+      else if (!trail && row[0] < lo) before += row[col];
     }
-    if (!any) continue;
+    if (!any && !before) continue;
     const v = new Float32Array(N);
     if (view === "streak") {
       let run = 0;
@@ -1103,12 +1120,13 @@ function buildRaceData() {
         v[k] = run;
       }
     } else if (view !== "top1") {
-      const sums = raceSums(dense, N, trail);
+      const sums = raceSums(dense, N, trail, before);
       for (let k = 0; k < N; k++) {
         v[k] = view === "plays" ? sums[k] : view === "share" ? (totalSums[k] > 0 ? (100 * sums[k]) / totalSums[k] : 0) : sums[k] / 60000;
       }
     }
-    pool.push({ name: e.label, image: e.image, v, ei, shown: new Uint8Array(N) });
+    const name = race.kind === "tracks" || race.kind === "albums" ? `${e.label} · ${e.artist}` : e.label;
+    pool.push({ id: e.id, name, image: e.image, v, ei, shown: new Uint8Array(N) });
   }
 
   if (view === "top1") {
@@ -1160,8 +1178,8 @@ function buildRaceData() {
   }
 
   const artists = pool.filter((a) => a.shown.includes(1));
-  artists.forEach((a, i) => {
-    a.color = `hsl(${(i * 137.508) % 360} 85% 63%)`;
+  artists.forEach((a) => {
+    a.color = raceColorOf(a.id);
     a.fs = a.shown.indexOf(1); // first and last day on the chart, so drawing can skip idle lines
     a.ls = a.shown.lastIndexOf(1);
   });
@@ -1240,8 +1258,7 @@ function drawRace() {
   }
 
   const { N, lo, artists } = data;
-  const win = race.win || Math.max(1, N - data.start), // 0 = whole range
-    interval = win / 4;
+  const win = race.win || Math.max(1, N - data.start); // 0 = whole range
   const t = Math.min(Math.max(race.t, data.start), N - 1);
   const d = Math.floor(t),
     frac = t - d;
@@ -1287,15 +1304,14 @@ function drawRace() {
   unitLines(raceUnit(i0), 1 - r);
   unitLines(raceUnit(i0 + 1), r);
 
-  // Vertical date lines that scroll with the data.
+  // Calendar-aligned dates stay meaningful as the plot scrolls.
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "center";
-  const shortDate = (off) => {
-    const iso = offToDayStr(off);
-    return `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(2, 4)}`;
-  };
-  for (let j = Math.ceil(t - win); j <= Math.floor(t); j++) {
-    if (j < 0 || (lo + j) % Math.round(interval) !== 0) continue;
+  const everyMonths = win <= 120 ? 1 : win <= 420 ? 3 : 12;
+  const monthFmt = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", month: "short", year: "numeric" });
+  for (let j = Math.max(0, Math.ceil(t - win)); j <= d; j++) {
+    const iso = offToDayStr(lo + j);
+    if (iso.slice(8, 10) !== "01" || (+iso.slice(5, 7) - 1) % everyMonths) continue;
     const x = xOf(j);
     if (x < x0 + 2) continue;
     ctx.strokeStyle = "rgba(201,184,224,0.16)";
@@ -1304,7 +1320,7 @@ function drawRace() {
     ctx.lineTo(x, yBot);
     ctx.stroke();
     ctx.fillStyle = "#c9b8e0";
-    ctx.fillText(shortDate(lo + j), x, yBot + fs + 6);
+    ctx.fillText(everyMonths === 12 ? iso.slice(0, 4) : monthFmt.format(new Date(iso + "T00:00:00Z")), x, yBot + fs + 6);
   }
 
   // Lines (clipped on the left so they slide under the y-axis).
@@ -3329,11 +3345,27 @@ function wireHeatmap() {
   });
 }
 
-/* ---------- Taste river (d3 streamgraph of Last.fm tags) ---------- */
+/* ---------- Taste river (d3 streamgraph of classified genres) ---------- */
+
+/** Bucket each artist once, under its assigned genre, so listening is not double-counted. */
+function riverGenreSeries(artists, genres, lo, hi, bucketIndex, bucketCount, col, unit) {
+  const byGenre = new Map();
+  for (const a of artists) {
+    const genre = genres[a.g];
+    if (!genre) continue;
+    for (const row of a.days) {
+      if (row[0] < lo || row[0] > hi) continue;
+      let arr = byGenre.get(genre);
+      if (!arr) byGenre.set(genre, (arr = new Float64Array(bucketCount)));
+      arr[bucketIndex[row[0] - lo]] += row[col] * unit;
+    }
+  }
+  return byGenre;
+}
 
 function renderRiver() {
   const card = document.getElementById("river-card");
-  card.hidden = !(tagsAvailable() && typeof d3 !== "undefined");
+  card.hidden = !((DATA.genres || []).length && typeof d3 !== "undefined");
   if (card.hidden) return;
   const host = document.getElementById("river-host");
   const tip = document.getElementById("river-tip");
@@ -3370,19 +3402,7 @@ function renderRiver() {
   const col = metric === "plays" ? 2 : 1;
   const unit = metric === "plays" ? 1 : 1 / 60000;
 
-  const byTag = new Map();
-  for (const a of DATA.artists) {
-    if (!a.tags || !a.tags.length) continue;
-    for (const row of a.days) {
-      if (row[0] < lo || row[0] > hi) continue;
-      const b = bIdx[row[0] - lo];
-      for (const tg of a.tags) {
-        let arr = byTag.get(tg);
-        if (!arr) byTag.set(tg, (arr = new Float64Array(B)));
-        arr[b] += row[col] * unit;
-      }
-    }
-  }
+  const byTag = riverGenreSeries(DATA.artists, DATA.genres || [], lo, hi, bIdx, B, col, unit);
   const count = +document.getElementById("river-count").value || 12;
   const keys = [...byTag]
     .map(([tg, arr]) => [tg, arr.reduce((s, v) => s + v, 0)])
@@ -3390,7 +3410,7 @@ function renderRiver() {
     .slice(0, count)
     .map(([tg]) => tg);
   if (!keys.length) {
-    host.innerHTML = `<p class="web-empty">No tagged listening in this range.</p>`;
+    host.innerHTML = `<p class="web-empty">No classified listening in this range.</p>`;
     return;
   }
   // Drop half-finished buckets at either end; they would pinch the stream to a point.
@@ -3414,10 +3434,19 @@ function renderRiver() {
     [H - m.b, m.t]
   );
   const area = d3.area().x((_, i) => x(i)).y0((d) => y(d[0])).y1((d) => y(d[1])).curve(d3.curveBasis);
-  const color = (k) => `hsl(${(keys.indexOf(k) * 137.508) % 360} 75% 58%)`;
+  const color = (k) => `hsl(${((DATA.genres || []).indexOf(k) * 137.508) % 360} 75% 58%)`;
 
   const svg = d3.select(host).append("svg").attr("width", W).attr("height", H)
-    .attr("role", "img").attr("aria-label", "Streamgraph of your top Last.fm tags over time");
+    .attr("role", "img").attr("aria-label", "Streamgraph of listening by genre over time");
+  const years = [];
+  for (let o = 0; o < span; o++) {
+    if (!offToDayStr(lo + o).endsWith("-01-01")) continue;
+    const pos = monthly ? bIdx[o] - b0 : o / 7 - b0;
+    if (pos > 0 && pos < nb - 1) years.push(pos);
+  }
+  svg.append("g").selectAll("line").data(years).join("line")
+    .attr("class", "river-year").attr("x1", x).attr("x2", x)
+    .attr("y1", m.t).attr("y2", H - m.b);
   const layers = svg.append("g").selectAll("path").data(series).join("path")
     .attr("class", "river-layer").attr("fill", (s) => color(s.key)).attr("d", area);
 

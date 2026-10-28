@@ -45,7 +45,7 @@ MIN_TAG_COUNT = 20  # Last.fm tag weight (0-100) below which a tag is noise
 MAX_TAGS = 5
 REQUEST_GAP_S = 0.2  # min spacing between requests across all threads (~5/second, Last.fm's guideline)
 WORKERS = 4  # parallel fetches; the shared limiter above still caps the overall rate
-BATCH_LIMIT = 100  # artists fetched per server refresh (CLI fetches all)
+BATCH_LIMIT = 25  # bounded server refresh; CLI fetches the full eligible library
 
 # Generic tags that say nothing about the music.
 TAG_BLACKLIST = {

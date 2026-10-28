@@ -9,7 +9,6 @@ dashboard keeps working off whatever live buffer it already has.
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import logging
 import os
@@ -27,6 +26,24 @@ LIVE_FILENAME = "Streaming_History_Audio_live.json"
 TOKEN_FILENAME = "live_token.json"
 CONTENTS_API = "https://api.github.com/repos/{repo}/contents/{path}"
 GIT_API = "https://api.github.com/repos/{repo}/git"
+REPO_API = "https://api.github.com/repos/{repo}"
+
+_branch_cache: dict[str, str] = {}
+
+
+def default_branch(repo: str, headers: dict) -> str:
+    """The data repo's default branch (what the Contents API and the Actions checkout use),
+    looked up once per process. Falls back to "main" if the lookup fails, which is what
+    every call used before this lookup existed."""
+    if repo not in _branch_cache:
+        try:
+            r = requests.get(REPO_API.format(repo=repo), headers=headers, timeout=30)
+            r.raise_for_status()
+            _branch_cache[repo] = r.json().get("default_branch") or "main"
+        except (requests.RequestException, ValueError) as e:
+            logger.warning("Could not look up %s's default branch (%s); assuming main.", repo, e)
+            return "main"
+    return _branch_cache[repo]
 
 
 def push_live() -> tuple[bool, str]:
@@ -54,9 +71,10 @@ def push_live() -> tuple[bool, str]:
         "X-GitHub-Api-Version": "2022-11-28",
     }
     base = GIT_API.format(repo=repo)
+    branch = default_branch(repo, headers)
 
     try:
-        r = requests.get(f"{base}/ref/heads/main", headers=headers, timeout=60)
+        r = requests.get(f"{base}/ref/heads/{branch}", headers=headers, timeout=60)
         r.raise_for_status()
         head_sha = r.json()["object"]["sha"]
 
@@ -86,7 +104,7 @@ def push_live() -> tuple[bool, str]:
         r.raise_for_status()
         new_commit_sha = r.json()["sha"]
 
-        r = requests.patch(f"{base}/refs/heads/main", headers=headers, json={
+        r = requests.patch(f"{base}/refs/heads/{branch}", headers=headers, json={
             "sha": new_commit_sha,
         }, timeout=60)
         r.raise_for_status()
@@ -160,29 +178,21 @@ def pull_live() -> bool:
     return True
 
 
-def _git_blob_sha(path: Path) -> str:
-    """The SHA GitHub reports for this file's content (git's `blob <size>\0<bytes>` hash)."""
-    h = hashlib.sha1()
-    h.update(b"blob %d\0" % path.stat().st_size)
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def pull_exports() -> tuple[bool, str]:
     """Download the data repo's yearly `Streaming_History_Audio_*.json` export files that are
-    missing locally or whose content differs (compared by git blob SHA, so unchanged files are
-    skipped without downloading). The live buffer is handled by `pull_live`. Best-effort:
-    returns (False, msg) on any failure without raising, leaving existing local files untouched."""
+    missing locally. An existing local file is never replaced, even if the repo's copy differs:
+    exports are read-only once written (a new export arrives as a new file), and the local copy
+    stays authoritative. The live buffer is handled by `pull_live`. Best-effort: returns
+    (False, msg) on any failure without raising, leaving existing local files untouched."""
     repo = (os.environ.get("DATA_REPO") or "").strip()
     token = (os.environ.get("DATA_REPO_TOKEN") or "").strip()
     if not repo or not token:
         return False, "DATA_REPO / DATA_REPO_TOKEN not set."
     headers = {"Authorization": f"Bearer {token}", "X-GitHub-Api-Version": "2022-11-28"}
     base = GIT_API.format(repo=repo)
+    branch = default_branch(repo, {**headers, "Accept": "application/vnd.github+json"})
     try:
-        r = requests.get(f"{base}/trees/main", params={"recursive": "1"}, headers={**headers, "Accept": "application/vnd.github+json"}, timeout=60)
+        r = requests.get(f"{base}/trees/{branch}", params={"recursive": "1"}, headers={**headers, "Accept": "application/vnd.github+json"}, timeout=60)
         r.raise_for_status()
         remote = [
             t for t in r.json().get("tree", [])
@@ -194,7 +204,7 @@ def pull_exports() -> tuple[bool, str]:
         downloaded = []
         for t in remote:
             dest = HISTORY_DIR / t["path"]
-            if dest.is_file() and _git_blob_sha(dest) == t["sha"]:
+            if dest.exists():
                 continue
             tmp = tempfile.NamedTemporaryFile(mode="wb", dir=str(HISTORY_DIR), prefix=".export.", suffix=".tmp", delete=False)
             try:
