@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import glob
 import heapq
 import json
 import logging
@@ -23,7 +22,6 @@ BASE = Path(__file__).resolve().parent
 HISTORY_DIR = BASE / "music-history"
 TEMPLATE = BASE / "template.html"
 OUT_HTML = BASE / "dashboard.html"
-AUDIO_GLOB = "Streaming_History_Audio_*.json"
 ART_CACHE_PATH = BASE / "art_cache.json"
 LASTFM_CACHE_PATH = BASE / "lastfm_cache.json"
 
@@ -33,6 +31,15 @@ LASTFM_CACHE_PATH = BASE / "lastfm_cache.json"
 GRAPH_ARTIST_CAP = 400
 GRAPH_SESSION_GAP = timedelta(minutes=30)
 GRAPH_MIN_PLAY_MS = 30_000
+
+# Switching between a song and its music video mid-play splits the play into rows whose
+# reason_start is one of these; a row like that joins the same song's row that ended at
+# most SWITCH_MAX_GAP_S before it started (a little overlap is allowed too), looking back
+# over the last SWITCH_LOOKBACK music rows.
+SWITCH_REASONS = ("switched-to-audio", "switched-to-video")
+SWITCH_MAX_GAP_S = 30
+SWITCH_MAX_OVERLAP_S = 5
+SWITCH_LOOKBACK = 5
 
 logger = logging.getLogger(__name__)
 
@@ -100,9 +107,10 @@ def load_events() -> list[dict]:
     live_rows: list[dict] = []
     export_max_ts: str = ""
 
-    files = sorted(glob.glob(str(HISTORY_DIR / AUDIO_GLOB)))
+    files = spotify_sync.history_files(HISTORY_DIR)
     for fp in files:
-        is_live = Path(fp).name == "Streaming_History_Audio_live.json"
+        is_live = Path(fp).name == spotify_sync.LIVE_FILENAME
+        is_video = Path(fp).name.startswith("Streaming_History_Video_")
         try:
             with open(fp, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -115,6 +123,9 @@ def load_events() -> list[dict]:
         if is_live:
             live_rows.extend(data)
         else:
+            if is_video:
+                for r in data:
+                    r["_video"] = True
             export_rows.extend(data)
             for r in data:
                 ts = str(r.get("ts") or "")
@@ -138,7 +149,92 @@ def load_events() -> list[dict]:
                     dropped, cutoff,
                 )
 
-    return dedup_rows(export_rows + live_rows)
+    rows = dedup_rows(export_rows + live_rows)
+    map_videos_to_songs(rows)
+    return merge_switched_plays(rows)
+
+
+def _row_track_key(r: dict) -> str:
+    return canon_track_key(
+        (r.get("master_metadata_track_name") or "Unknown Track").strip(),
+        (r.get("master_metadata_album_artist_name") or "Unknown Artist").strip(),
+    )
+
+
+def map_videos_to_songs(rows: list[dict]) -> None:
+    """Point music-video plays at their song, in place.
+
+    A music video has its own track URI (one that no audio export row uses) and is
+    usually filed under the single rather than the song's album. Each video export row,
+    and each live row playing one of those video URIs, whose title + artist match an
+    audio song takes that song's URI and album (the pair with the most minutes).
+    Video-only titles ("… - Performance Film") keep their own metadata.
+    """
+    audio_uris = {r.get("spotify_track_uri") for r in rows if _row_is_export(r) and not r.get("_video")}
+    video_uris = {r["spotify_track_uri"] for r in rows if r.get("_video") and r.get("spotify_track_uri")}
+    video_uris -= audio_uris
+    if not video_uris:
+        return
+    songs: defaultdict[str, defaultdict[tuple, int]] = defaultdict(lambda: defaultdict(int))
+    for r in rows:
+        if is_music_stream(r) and not r.get("_video") and r["spotify_track_uri"] not in video_uris:
+            pair = (r["spotify_track_uri"], r.get("master_metadata_album_album_name"))
+            songs[_row_track_key(r)][pair] += int(r.get("ms_played") or 0)
+    mapped = 0
+    for r in rows:
+        if r.get("spotify_track_uri") not in video_uris:
+            continue
+        song = songs.get(_row_track_key(r))
+        if song:
+            r["spotify_track_uri"], r["master_metadata_album_album_name"] = max(song, key=song.get)
+            mapped += 1
+    logger.info("map_videos_to_songs: %d music-video rows mapped onto their song", mapped)
+
+
+def merge_switched_plays(rows: list[dict]) -> list[dict]:
+    """Count a play that switched between audio and music video as one stream.
+
+    The switch splits one play into rows of different URIs, e.g. audio ending
+    "switched-to-video", the video starting "switched-to-video", audio again starting
+    "switched-to-audio". Walking music rows by start time, a row starting with a switch
+    joins the same song's row that ended just before (SWITCH_MAX_GAP_S): its ms_played
+    is added, and the joined row takes the later end `ts` and its reason_end. Returns a
+    new list; the input rows are not modified.
+    """
+    music = []
+    for i, r in enumerate(rows):
+        end = parse_ts(str(r.get("ts") or ""))
+        if end and is_music_stream(r):
+            music.append((end - timedelta(milliseconds=int(r.get("ms_played") or 0)), end, i))
+    music.sort()
+
+    out = list(rows)
+    dropped: set[int] = set()
+    recent: list[list] = []  # [end, track key, index] of the last SWITCH_LOOKBACK kept rows
+    for start, end, i in music:
+        r = rows[i]
+        key = _row_track_key(r)
+        target = None
+        if r.get("reason_start") in SWITCH_REASONS:
+            for entry in reversed(recent):
+                gap = (start - entry[0]).total_seconds()
+                if entry[1] == key and -SWITCH_MAX_OVERLAP_S <= gap <= SWITCH_MAX_GAP_S:
+                    target = entry
+                    break
+        if target is None:
+            recent = (recent + [[end, key, i]])[-SWITCH_LOOKBACK:]
+            continue
+        j = target[2]
+        if out[j] is rows[j]:
+            out[j] = dict(rows[j])
+        joined = out[j]
+        joined["ms_played"] = int(joined.get("ms_played") or 0) + int(r.get("ms_played") or 0)
+        if end > target[0]:
+            joined["ts"], joined["reason_end"] = r["ts"], r.get("reason_end")
+            target[0] = end
+        dropped.add(i)
+    logger.info("merge_switched_plays: %d audio/video switch rows joined onto their play", len(dropped))
+    return [r for i, r in enumerate(out) if i not in dropped]
 
 
 def latest_timestamp(events: list[dict]) -> datetime | None:
@@ -155,6 +251,10 @@ def is_music_stream(r: dict) -> bool:
     if r.get("spotify_episode_uri"):
         return False
     if r.get("audiobook_uri"):
+        return False
+    # Music-video previews: videos auto-playing for a few seconds while scrolling (always
+    # reason_start "unknown" and under 30 s; the live API doesn't report them either).
+    if r.get("_video") and r.get("reason_start") == "unknown":
         return False
     return bool(r.get("spotify_track_uri"))
 

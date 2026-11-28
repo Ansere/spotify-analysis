@@ -86,6 +86,13 @@ def test_downloads_only_missing_exports():
     assert files["Streaming_History_Audio_2019.json"] == b"[local 2019]", "local export was overwritten"
 
 
+def test_downloads_video_exports():
+    tree = [entry("Streaming_History_Video_2026.json", "sv2026", b"[repo video]")]
+    (ok, msg), files, requested = run(tree, {"sv2026": b"[repo video]"}, {})
+    assert ok, msg
+    assert requested == ["sv2026"] and files["Streaming_History_Video_2026.json"] == b"[repo video]"
+
+
 def test_ignores_live_buffer_nested_and_unrelated_files():
     tree = [
         entry(cloud_pull.LIVE_FILENAME, "slive", b"[]"),

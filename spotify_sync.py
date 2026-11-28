@@ -28,6 +28,8 @@ BASE = Path(__file__).resolve().parent
 # Default unchanged for the local app.
 HISTORY_DIR = Path(os.environ["SPOTIFY_HISTORY_DIR"]) if os.environ.get("SPOTIFY_HISTORY_DIR") else BASE / "music-history"
 AUDIO_GLOB = "Streaming_History_Audio_*.json"
+# Music videos (and video podcasts) come in separate Video export files with the same row shape.
+VIDEO_GLOB = "Streaming_History_Video_*.json"
 LIVE_FILENAME = "Streaming_History_Audio_live.json"
 TOKENS_PATH = BASE / "spotify_tokens.json"
 CONFIG_PATH = BASE / "spotify_config.json"
@@ -87,10 +89,17 @@ def _load_json_file(path: Path) -> list[dict[str, Any]] | None:
     return data
 
 
+def history_files(directory: Path | None = None) -> list[str]:
+    """Every Streaming_History_Audio_*.json and Streaming_History_Video_*.json file in
+    `directory` (default HISTORY_DIR), the live buffer included, sorted by path."""
+    d = directory or HISTORY_DIR
+    return sorted(fp for g in (AUDIO_GLOB, VIDEO_GLOB) for fp in glob.glob(str(d / g)))
+
+
 def compute_latest_event_utc() -> datetime | None:
-    """Newest `ts` among all Streaming_History_Audio_*.json rows."""
+    """Newest `ts` among all Streaming_History_Audio_*.json / Video_*.json rows."""
     latest: datetime | None = None
-    for fp in sorted(glob.glob(str(HISTORY_DIR / AUDIO_GLOB))):
+    for fp in history_files():
         data = _load_json_file(Path(fp))
         if not data:
             continue
@@ -104,7 +113,7 @@ def compute_latest_event_utc() -> datetime | None:
 def collect_existing_row_keys() -> set[tuple[str, str]]:
     """Keys (ts, spotify_track_uri) for deduplication."""
     keys: set[tuple[str, str]] = set()
-    for fp in sorted(glob.glob(str(HISTORY_DIR / AUDIO_GLOB))):
+    for fp in history_files():
         data = _load_json_file(Path(fp))
         if not data:
             continue
