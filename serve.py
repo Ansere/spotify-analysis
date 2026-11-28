@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import glob
 import importlib
 import json
 import logging
@@ -89,7 +88,7 @@ def release_file_lock() -> None:
 
 def newest_source_mtime() -> float:
     mtimes: list[float] = []
-    paths = list(glob.glob(str(BASE / "music-history" / "Streaming_History_Audio_*.json")))
+    paths = spotify_sync.history_files(BASE / "music-history")
     # The bundle also depends on the build code and the art/Last.fm caches.
     paths += [str(BASE / n) for n in ("build_dashboard.py", "art_cache.json", "lastfm_cache.json")]
     for fp in paths:
