@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import glob
 import importlib
 import json
 import logging
@@ -12,6 +11,7 @@ import queue
 import socket
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -89,12 +89,20 @@ def release_file_lock() -> None:
 
 def newest_source_mtime() -> float:
     mtimes: list[float] = []
-    paths = list(glob.glob(str(BASE / "music-history" / "Streaming_History_Audio_*.json")))
+    paths = spotify_sync.history_files(BASE / "music-history")
     # The bundle also depends on the build code and the art/Last.fm caches.
     paths += [str(BASE / n) for n in ("build_dashboard.py", "art_cache.json", "lastfm_cache.json")]
+    now = time.time()
     for fp in paths:
         try:
-            mtimes.append(Path(fp).stat().st_mtime)
+            m = Path(fp).stat().st_mtime
+            if m > now + 60:
+                # An unzipped export can carry mtimes hours in the future, which makes
+                # every page load look stale and rebuild. Reset it to now, like `touch`.
+                logger.warning("%s has a future mtime; resetting it to now", fp)
+                os.utime(fp)
+                m = now
+            mtimes.append(m)
         except OSError:
             continue
     return max(mtimes) if mtimes else 0.0
@@ -143,7 +151,7 @@ def _no_cache(resp: Response) -> Response:
 def index():
     maybe_rebuild_dashboard()
     if not OUT_HTML.is_file():
-        return Response("Run build_dashboard.py first or add Streaming_History_Audio_*.json files to music-history/", status=404)
+        return Response("Run build_dashboard.py first or add audio or video history exports to music-history/", status=404)
     return _no_cache(send_file(OUT_HTML, mimetype="text/html; charset=utf-8"))
 
 

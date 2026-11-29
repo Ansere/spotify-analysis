@@ -36,6 +36,20 @@ Chart.defaults.font.family = "Inter, system-ui, sans-serif";
 Chart.defaults.color = "#6b4e8a";
 Chart.defaults.borderColor = "rgba(42, 10, 74, 0.12)";
 
+let chartPalette = null;
+const isDarkTheme = () => document.documentElement?.dataset?.theme === "dark";
+/** Canvas colours follow the same light theme tokens as the page and SVG charts. */
+function chartColors() {
+  if (!chartPalette) {
+    const css = getComputedStyle(document.documentElement);
+    const token = (name) => css.getPropertyValue(name).trim();
+    chartPalette = { bg: token("--card-hover"), text: token("--text"), muted: token("--muted"), grid: token("--border-soft") };
+  }
+  return chartPalette;
+}
+
+const genreColor = (g) => `hsl(${(g * 137.508) % 360} 70% 62%)`;
+
 function chartLayoutOpts(extra) {
   return Object.assign(
     {
@@ -300,11 +314,7 @@ function renderCharts() {
   rebuildRankings();
   hydrateArtistExplorer();
   renderArtistChart();
-  renderHeatmap();
-  renderRace();
-  renderRiver();
-  renderTasteViews();
-  renderArtistWeb();
+  refreshDashboardViews();
 }
 
 let qArtists='', qAlbums='', qTracks='';
@@ -549,6 +559,7 @@ function formatLatestEventChicago(iso) {
 }
 
 function bootstrap(){
+  wireThemeToggle();
   const tzLab = document.getElementById("tz-label");
   if (tzLab && DATA.coverage.display_timezone) tzLab.textContent = DATA.coverage.display_timezone;
 
@@ -594,6 +605,7 @@ function bootstrap(){
   wireHeatmap();
   wireFullscreen();
   wireWebControls();
+  wireDashboardInterface();
   document.getElementById('artist-input').addEventListener('change', renderArtistChart);
   document.getElementById('artist-input').addEventListener('keyup', renderArtistChart);
 
@@ -1066,7 +1078,7 @@ function raceCandidates(ents, N, lo, view, trail, col, top) {
 function raceColorOf(id) {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-  return `hsl(${(h >>> 0) % 360} 85% 63%)`;
+  return `hsl(${(h >>> 0) % 360} 68% ${isDarkTheme() ? 63 : 42}%)`;
 }
 
 function buildRaceData() {
@@ -1247,10 +1259,10 @@ function drawRace() {
   if (!ctx) return;
   const { w, h } = race;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#12061f";
+  ctx.fillStyle = chartColors().bg;
   ctx.fillRect(0, 0, w, h);
   if (!data) {
-    ctx.fillStyle = "#c9b8e0";
+    ctx.fillStyle = chartColors().muted;
     ctx.font = "14px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("Pick a date range of at least two days.", w / 2, h / 2);
@@ -1289,13 +1301,13 @@ function drawRace() {
     ctx.globalAlpha = alpha;
     for (let val = 0; val <= scale; val += u) {
       const y = yOf(val);
-      ctx.strokeStyle = "rgba(201,184,224,0.22)";
+      ctx.strokeStyle = chartColors().grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x0, y);
       ctx.lineTo(x1 + 8, y);
       ctx.stroke();
-      ctx.fillStyle = "#c9b8e0";
+      ctx.fillStyle = chartColors().muted;
       ctx.textAlign = "right";
       ctx.fillText(viewMeta.tick(compact, val), x0 - 10, y);
     }
@@ -1314,12 +1326,12 @@ function drawRace() {
     if (iso.slice(8, 10) !== "01" || (+iso.slice(5, 7) - 1) % everyMonths) continue;
     const x = xOf(j);
     if (x < x0 + 2) continue;
-    ctx.strokeStyle = "rgba(201,184,224,0.16)";
+    ctx.strokeStyle = chartColors().grid;
     ctx.beginPath();
     ctx.moveTo(x, yTop);
     ctx.lineTo(x, yBot);
     ctx.stroke();
-    ctx.fillStyle = "#c9b8e0";
+    ctx.fillStyle = chartColors().muted;
     ctx.fillText(everyMonths === 12 ? iso.slice(0, 4) : monthFmt.format(new Date(iso + "T00:00:00Z")), x, yBot + fs + 6);
   }
 
@@ -1400,7 +1412,7 @@ function drawRace() {
     } else {
       ctx.fillStyle = L.a.color;
       ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
-      ctx.fillStyle = "#12061f";
+      ctx.fillStyle = chartColors().bg;
       ctx.textAlign = "center";
       ctx.fillText((L.a.name.trim()[0] || "?").toUpperCase(), cx, cy + 1);
       ctx.textAlign = "left";
@@ -1420,7 +1432,7 @@ function drawRace() {
   }
 
   // Axes + title + big date.
-  ctx.strokeStyle = "#f3e8ff";
+  ctx.strokeStyle = chartColors().text;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(x0, yTop);
@@ -1428,7 +1440,7 @@ function drawRace() {
   ctx.lineTo(x1 + 8, yBot);
   ctx.stroke();
   ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "#c9b8e0";
+  ctx.fillStyle = chartColors().muted;
   ctx.font = `${fs + 1}px Inter, system-ui, sans-serif`;
   ctx.fillText(
     `Top ${data.top} ${data.top === 1 ? RACE_KIND_LABEL[data.kind].slice(0, -1) : RACE_KIND_LABEL[data.kind]} · ` +
@@ -1436,7 +1448,7 @@ function drawRace() {
     x0 + 6,
     26
   );
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = chartColors().text;
   ctx.font = `600 ${Math.max(24, Math.min(46, w / 24))}px Fraunces, Georgia, serif`;
   const dateStr = new Date(offToDayStr(lo + d) + "T00:00:00Z").toLocaleDateString(undefined, {
     timeZone: "UTC",
@@ -1467,12 +1479,12 @@ function drawRace() {
     const px = w - 14,
       py = 8,
       ph = Math.max(60, yTop - 14);
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillStyle = chartColors().grid;
     ctx.beginPath();
     ctx.roundRect(px - panelW, py, panelW, ph, 8);
     ctx.fill();
     const rx = px - 12;
-    ctx.fillStyle = "#c9b8e0";
+    ctx.fillStyle = chartColors().muted;
     ctx.font = `700 ${fs - 3}px Inter, system-ui, sans-serif`;
     ctx.fillText("#1 STREAK", rx, py + 16);
     // icon + name
@@ -1500,10 +1512,10 @@ function drawRace() {
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.stroke();
     // streak length
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = chartColors().text;
     ctx.font = `700 ${Math.max(20, fs + 6)}px Fraunces, Georgia, serif`;
     ctx.fillText(`${days} ${days === 1 ? "day" : "days"}`, rx, py + 62);
-    ctx.fillStyle = "#c9b8e0";
+    ctx.fillStyle = chartColors().muted;
     ctx.font = `${fs - 2}px Inter, system-ui, sans-serif`;
     if (ph >= 78) ctx.fillText(recTxt, rx, py + 78);
     ctx.textAlign = "left";
@@ -1894,7 +1906,7 @@ function tasteFinish(inp, xy) {
   // One colour per genre (DATA.genres is ordered by minutes, which also orders the legend); unclassified is grey.
   const present = new Set(nodes.map((n) => n.tag));
   const topTags = DATA.genres.filter((t) => present.has(t));
-  const tagColor = new Map(topTags.map((t, i) => [t, `hsl(${(i * 137.508) % 360} 78% ${i % 2 ? 68 : 58}%)`]));
+  const tagColor = new Map(topTags.map((t, i) => [t, genreColor((DATA.genres || []).indexOf(t) >= 0 ? DATA.genres.indexOf(t) : i)]));
   for (const n of nodes) n.color = tagColor.get(n.tag) || "#8b7aa8";
 
   // Fit the view to the 1st-99th percentile so a few far-flung artists don't shrink the map
@@ -2005,9 +2017,9 @@ function renderTasteViews() {
   const mode = tasteMap.layoutMode;
   const all = () => {
     status.hidden = true;
-    renderTasteMap();
-    renderWalk();
-    renderCompare();
+    if (viewIsVisible(document.getElementById("c-map"))) renderTasteMap();
+    if (viewIsVisible(document.getElementById("walk-card"))) renderWalk();
+    if (viewIsVisible(document.getElementById("cmp-card"))) renderCompare();
   };
   if (!tasteAvailable()) return all();
   if (tasteMap.layouts[mode]) {
@@ -2397,7 +2409,7 @@ function drawWalk() {
   const xy = (k) => walkPt(L.nodes[k]);
   const zs = Math.max(1, Math.min(3, Math.sqrt(walk.zoom.k)));
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#12061f";
+  ctx.fillStyle = chartColors().bg;
   ctx.fillRect(0, 0, w, h);
   const fs = Math.max(11, Math.min(15, w / 66));
 
@@ -2419,7 +2431,7 @@ function drawWalk() {
   ctx.globalAlpha = 1;
 
   if (!n) {
-    ctx.fillStyle = "#c9b8e0";
+    ctx.fillStyle = chartColors().muted;
     ctx.font = `${fs + 2}px Inter, system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.fillText("No plays by your top artists in this period. Try another date.", w / 2, h / 2);
@@ -2487,7 +2499,7 @@ function drawWalk() {
       taken.push(placed.bx);
       walk.zonesDrawn.push(r.tag);
       ctx.globalAlpha = fade;
-      ctx.strokeStyle = "rgba(18,6,31,0.92)";
+      ctx.strokeStyle = chartColors().bg;
       ctx.strokeText(r.tag, x, placed.yy);
       ctx.fillStyle = r.color;
       ctx.fillText(r.tag, x, placed.yy);
@@ -2498,7 +2510,7 @@ function drawWalk() {
 
   if (walk.hover >= 0) {
     const [hx, hy] = xy(walk.hover);
-    ctx.strokeStyle = "#fff";
+    ctx.strokeStyle = chartColors().text;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(hx, hy, 10 * zs, 0, Math.PI * 2);
@@ -2533,9 +2545,9 @@ function drawWalk() {
   ctx.globalAlpha = 1;
 
   ctx.save();
-  ctx.shadowColor = "#fff";
+  ctx.shadowColor = chartColors().text;
   ctx.shadowBlur = 16;
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = chartColors().text;
   ctx.beginPath();
   ctx.arc(hx, hy, 6, 0, Math.PI * 2);
   ctx.fill();
@@ -2545,19 +2557,19 @@ function drawWalk() {
   const [lx, ly] = xy(cur.k);
   ctx.font = `600 ${fs + 1}px Inter, system-ui, sans-serif`;
   ctx.textAlign = "center";
-  ctx.fillStyle = "#f3e8ff";
+  ctx.fillStyle = chartColors().text;
   ctx.fillText(L.nodes[cur.k].name, Math.min(w - 80, Math.max(80, lx)), ly - 16);
 
   ctx.textAlign = "left";
-  ctx.fillStyle = "#c9b8e0";
+  ctx.fillStyle = chartColors().muted;
   ctx.font = `${fs + 1}px Inter, system-ui, sans-serif`;
   ctx.fillText("Your path across the map, one play at a time", 14, 26);
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = chartColors().text;
   const big = Math.max(22, Math.min(40, w / 28));
   ctx.font = `600 ${big}px Fraunces, Georgia, serif`;
   ctx.fillText(walkClock(cur), 14, 26 + big + 4);
   ctx.textAlign = "right";
-  ctx.fillStyle = "#c9b8e0";
+  ctx.fillStyle = chartColors().muted;
   ctx.font = `${fs + 1}px Inter, system-ui, sans-serif`;
   ctx.fillText(`play ${Math.min(n, (f > 0.5 ? i + 1 : i) + 1)} of ${n} · ${walk.distinct} artists`, w - 14, 26);
 }
@@ -2608,6 +2620,7 @@ function renderWalk() {
   walkPause();
   const days = DATA.map_walk.map((r) => r[0]);
   const input = document.getElementById("walk-date");
+    for (let details = input.closest("details"); details; details = details.parentElement.closest("details")) details.open = true;
   input.min = offToDayStr(days[0]);
   input.max = offToDayStr(days[days.length - 1]);
   if (!input.value) input.value = input.max;
@@ -2730,7 +2743,7 @@ function drawTasteMap() {
   if (!ctx) return;
   const { w, h } = tasteMap;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#12061f";
+  ctx.fillStyle = chartColors().bg;
   ctx.fillRect(0, 0, w, h);
   if (!data || !tasteMap.view) return;
 
@@ -2747,9 +2760,9 @@ function drawTasteMap() {
   const showZones = tasteMap.labels === "zones" || tasteMap.labels === "both";
 
   if (tasteMap.overlay === "explore") {
-    // Explored territory glows; the dark gaps are what you haven't visited yet.
+    // Translucent colour marks explored territory against the light canvas.
     ctx.save();
-    ctx.globalCompositeOperation = "lighter";
+    ctx.globalCompositeOperation = isDarkTheme() ? "lighter" : "multiply";
     ctx.globalAlpha = 0.13;
     const many = L.nodes.length > 1500; // thousands of per-frame gradients would crawl; flat discs are cheap
     L.nodes.forEach((n, k) => {
@@ -2785,7 +2798,7 @@ function drawTasteMap() {
       // Ghost: part of the map but not lit (never heard yet, or quiet right now).
       if (!heard && tasteMap.ghosts === "hide") return;
       ctx.globalAlpha = heard ? 0.3 : 0.1;
-      ctx.fillStyle = heard ? tasteNodeColor(data, n, k) : "#c9b8e0";
+      ctx.fillStyle = heard ? tasteNodeColor(data, n, k) : chartColors().muted;
       ctx.beginPath();
       ctx.arc(x, y, (heard ? 2.6 : 2) * zs, 0, Math.PI * 2);
       ctx.fill();
@@ -2881,9 +2894,9 @@ function drawTasteMap() {
       boxes.push(placed.bx);
       tasteMap.zonesDrawn.push(r.tag);
       ctx.globalAlpha = fade;
-      ctx.strokeStyle = "rgba(18,6,31,0.92)";
+      ctx.strokeStyle = chartColors().bg;
       ctx.strokeText(r.tag, x, placed.yy);
-      ctx.fillStyle = tasteMap.color === "tag" ? r.color : "#f3e8ff"; // keeps its genre colour; focus comes from size and opacity
+      ctx.fillStyle = tasteMap.color === "tag" ? r.color : chartColors().text; // keeps its genre colour; focus comes from size and opacity
       ctx.fillText(r.tag, x, placed.yy);
       ctx.globalAlpha = 1;
     }
@@ -2897,7 +2910,7 @@ function drawTasteMap() {
     const bx = { x0: lx - tw / 2, x1: lx + tw / 2, y0: p.y - 22, y1: p.y - 8 };
     if (boxes.some((b) => bx.x0 < b.x1 && bx.x1 > b.x0 && bx.y0 < b.y1 && bx.y1 > b.y0)) continue;
     boxes.push(bx);
-    ctx.fillStyle = "#f3e8ff";
+    ctx.fillStyle = chartColors().text;
     ctx.fillText(p.n.name, lx, p.y - 12);
   }
 
@@ -2928,9 +2941,9 @@ function drawTasteMap() {
     const d1 = Math.min(d + 1, data.N - 1), fr = t - d;
     const [hx, hy] = tasteXY({ x: CX[d] + (CX[d1] - CX[d]) * fr, y: CY[d] + (CY[d1] - CY[d]) * fr });
     ctx.save();
-    ctx.shadowColor = "#fff";
+    ctx.shadowColor = chartColors().text;
     ctx.shadowBlur = 18;
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = chartColors().text;
     ctx.beginPath();
     ctx.arc(hx, hy, 6.5, 0, Math.PI * 2);
     ctx.fill();
@@ -2941,7 +2954,7 @@ function drawTasteMap() {
   const hv = tasteMap.hover >= 0 ? L.nodes[tasteMap.hover] : null;
   if (hv) {
     const [x, y] = tasteXY(hv);
-    ctx.strokeStyle = "#fff";
+    ctx.strokeStyle = chartColors().text;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(x, y, 9, 0, Math.PI * 2);
@@ -2949,13 +2962,13 @@ function drawTasteMap() {
   }
 
   ctx.textAlign = "left";
-  ctx.fillStyle = "#c9b8e0";
+  ctx.fillStyle = chartColors().muted;
   ctx.font = `${fs + 1}px Inter, system-ui, sans-serif`;
   ctx.fillText(
     ever ? `Artists you've heard so far · similar artists sit closer` : `Artists played in the last ${TASTE_TRAIL_DAYS} days · similar artists sit closer`,
     14, 26
   );
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = chartColors().text;
   const big = Math.max(24, Math.min(46, w / 24));
   ctx.font = `600 ${big}px Fraunces, Georgia, serif`;
   ctx.fillText(
@@ -2963,7 +2976,7 @@ function drawTasteMap() {
     14, 26 + big + 4
   );
   const heardCount = ever ? data.first.filter((f) => f <= t).length : live.length;
-  ctx.fillStyle = "#c9b8e0";
+  ctx.fillStyle = chartColors().muted;
   ctx.font = `${fs + 1}px Inter, system-ui, sans-serif`;
   ctx.textAlign = "right";
   ctx.fillText(`${heardCount} of ${L.nodes.length} artists ${ever ? "discovered" : "active"}`, w - 14, 26);
@@ -3037,7 +3050,7 @@ function renderTasteMap() {
   const card = document.getElementById("c-map").closest(".chart-card");
   card.hidden = !tasteAvailable();
   document.getElementById("taste-section").hidden = card.hidden;
-  document.getElementById("toc-taste").hidden = card.hidden;
+  document.getElementById("tab-pane-map").hidden = card.hidden;
   if (card.hidden) return;
   tastePause();
   tasteMap.data = buildTasteData();
@@ -3203,103 +3216,127 @@ function wireTasteMap() {
   }
 }
 
-/* ---------- Daily heatmap (SVG calendar) ----------
- * One cell per day, a block per year, shaded by plays (or minutes when the toggle says so). */
+/* ---------- Daily heatmap: one year, linear scale, minutes or plays ---------- */
 
+const HEAT_EMPTY = "var(--heat-empty)";
+const HEAT_OUTSIDE = "var(--heat-outside)"; // days outside the date range
 const HEAT_STOPS = [
-  [0.0, [234, 215, 251]],
+  [0.0, [226, 196, 250]],
   [0.5, [192, 38, 211]],
   [1.0, [74, 15, 122]],
 ];
 
+let heatYear = null; // year on screen; reset to the latest year when it falls outside the date range
+let heatTop = null;  // day offset -> [top artist, minutes], built on first hover
+
 function heatColor(f) {
-  for (let i = 1; i < HEAT_STOPS.length; i++) {
-    const [f1, c1] = HEAT_STOPS[i];
+  const stops = isDarkTheme() ? [[0, [67, 44, 90]], [0.5, [147, 51, 234]], [1, [244, 114, 182]]] : HEAT_STOPS;
+  for (let i = 1; i < stops.length; i++) {
+    const [f1, c1] = stops[i];
     if (f <= f1) {
-      const [f0, c0] = HEAT_STOPS[i - 1];
+      const [f0, c0] = stops[i - 1];
       const u = (f - f0) / (f1 - f0);
       return `rgb(${c0.map((v, k) => Math.round(v + (c1[k] - v) * u)).join(",")})`;
     }
   }
-  return `rgb(${HEAT_STOPS[HEAT_STOPS.length - 1][1].join(",")})`;
+  return `rgb(${stops[stops.length - 1][1].join(",")})`;
 }
 
-const heatValueLabel = (v) => (metric === "plays" ? `${fmtNum(v)} ${v === 1 ? "play" : "plays"}` : listeningFriendlyPlain(v));
+const fmtHeatDate = (iso, year = true) =>
+  new Date(iso + "T00:00:00Z").toLocaleDateString(undefined, {
+    timeZone: "UTC", weekday: "short", month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}),
+  });
+const heatValueLabel = (v) => metric === "plays" ? `${fmtNum(v)} ${v === 1 ? "play" : "plays"}` : `${fmtNum(v)} min`;
+
+/** Most-listened artist per day, from every artist's per-day rows. */
+function heatTopArtists() {
+  if (heatTop && heatTop.metric === metric) return heatTop;
+  heatTop = new Map();
+  heatTop.metric = metric;
+  for (const a of DATA.artists) {
+    for (const row of a.days) {
+      const d = row[0], ms = metric === "plays" ? row[2] : row[1];
+      const cur = heatTop.get(d);
+      if (!cur || ms > cur[1]) heatTop.set(d, [a.name, ms]);
+    }
+  }
+  return heatTop;
+}
 
 function renderHeatmap() {
   const host = document.getElementById("heat-host");
+  document.getElementById("heat-title").textContent = metric === "plays" ? "Plays per day" : "Minutes per day";
+  document.getElementById("heat-tip").hidden = true;
   const lo = dayStrToOff(state.fromDay),
     hi = dayStrToOff(state.toDay);
+  const yMin = +state.fromDay.slice(0, 4),
+    yMax = +state.toDay.slice(0, 4);
+  if (heatYear == null || heatYear < yMin || heatYear > yMax) heatYear = yMax;
+  const y = heatYear;
+  document.getElementById("heat-year").textContent = y;
+  document.getElementById("heat-prev").disabled = y <= yMin;
+  document.getElementById("heat-next").disabled = y >= yMax;
+
   const byDay = new Map();
   for (const row of DATA.series.day) byDay.set(dayOffFromSeriesRow(row), metric === "plays" ? row.n : row.ms / 60000);
 
-  const inRange = [];
-  for (let off = lo; off <= hi; off++) {
+  // Stats for the days of this year that are inside the date range.
+  const jan1 = Date.UTC(y, 0, 1);
+  const days = (Date.UTC(y + 1, 0, 1) - jan1) / 864e5;
+  const off0 = dayStrToOff(`${y}-01-01`);
+  const first = Math.max(lo, off0),
+    last = Math.min(hi, off0 + days - 1);
+  let total = 0,
+    active = 0,
+    busiest = { off: -1, v: 0 };
+  for (let off = first; off <= last; off++) {
     const v = byDay.get(off) || 0;
-    if (v > 0) inRange.push(v);
-  }
-  inRange.sort((a, b) => a - b);
-  // Cap at the 95th percentile so a few huge days don't wash out everything else.
-  const cap = inRange.length ? inRange[Math.min(inRange.length - 1, Math.floor(inRange.length * 0.95))] : 1;
-
-  document.getElementById("heat-title").textContent = metric === "plays" ? "Plays per day" : "Minutes per day";
-  let busiest = { off: -1, v: 0 };
-  for (let off = lo; off <= hi; off++) {
-    const v = byDay.get(off) || 0;
+    total += v;
+    if (v > 0) active++;
     if (v > busiest.v) busiest = { off, v };
   }
-  const span = hi - lo + 1;
-  document.getElementById("heat-summary").innerHTML = inRange.length
-    ? `<strong>${fmtNum(inRange.length)}</strong> active days out of ${fmtNum(span)} · busiest day <strong>${offToDayStr(busiest.off)}</strong> (${heatValueLabel(busiest.v)})`
-    : "No listening in this range.";
+  const max = busiest.v || 1;
+  document.getElementById("heat-summary").innerHTML = active
+    ? `<strong>${heatValueLabel(total)}</strong> · <strong>${fmtNum(active)}</strong> of ${fmtNum(last - first + 1)} days with listening` +
+      ` · busiest <strong>${fmtHeatDate(offToDayStr(busiest.off), false)}</strong> (${heatValueLabel(busiest.v)})`
+    : `No listening in ${y} in this range.`;
 
-  const y0 = +offToDayStr(lo).slice(0, 4),
-    y1 = +offToDayStr(hi).slice(0, 4);
   const W = host.clientWidth || 900;
-  const left = 38,
+  const left = 34,
     gap = 2;
-  const cell = Math.max(8, Math.min(16, Math.floor((W - left - 6) / 53) - gap));
+  const cell = Math.max(8, Math.min(18, Math.floor((W - left - 6) / 53) - gap));
   const step = cell + gap;
-  const blockH = 18 + 7 * step + 14;
+  const top = 16;
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const wd0 = new Date(jan1).getUTCDay(); // 0 = Sunday
   const parts = [];
-  let yi = 0;
-  for (let y = y1; y >= y0; y--, yi++) {
-    const top = yi * blockH;
-    const jan1 = Date.UTC(y, 0, 1);
-    const wd0 = new Date(jan1).getUTCDay(); // 0 = Sunday
-    parts.push(`<text class="heat-year" x="0" y="${top + 12}">${y}</text>`);
-    for (let m = 0; m < 12; m++) {
-      const doy = (Date.UTC(y, m, 1) - jan1) / 864e5;
-      parts.push(`<text class="heat-lbl" x="${left + Math.floor((doy + wd0) / 7) * step}" y="${top + 12}">${months[m]}</text>`);
-    }
-    [1, 3, 5].forEach((r) =>
-      parts.push(`<text class="heat-lbl" x="${left - 6}" y="${top + 18 + r * step + cell - 2}" text-anchor="end">${["Mon", "Wed", "Fri"][(r - 1) / 2]}</text>`)
-    );
-    const days = (Date.UTC(y + 1, 0, 1) - jan1) / 864e5;
-    for (let d = 0; d < days; d++) {
-      const dt = new Date(jan1 + d * 864e5);
-      const iso = dt.toISOString().slice(0, 10);
-      const off = dayStrToOff(iso);
-      const col = Math.floor((d + wd0) / 7),
-        row = dt.getUTCDay();
-      const x = left + col * step,
-        yy = top + 18 + row * step;
-      const inside = off >= lo && off <= hi;
-      const v = byDay.get(off) || 0;
-      const fill = !inside ? "#f6f2fa" : v > 0 ? heatColor(Math.min(1, Math.sqrt(v / cap))) : "#f1eaf8";
-      parts.push(
-        `<rect class="heat-cell${inside ? " in" : ""}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="2" fill="${fill}"` +
-          (inside ? ` data-d="${iso}" data-v="${v}"` : "") + `${inside ? "" : ' opacity="0.5"'}/>`
-      );
-    }
+  for (let m = 0; m < 12; m++) {
+    const doy = (Date.UTC(y, m, 1) - jan1) / 864e5;
+    parts.push(`<text class="heat-lbl" x="${left + Math.floor((doy + wd0) / 7) * step}" y="10">${months[m]}</text>`);
   }
-  host.innerHTML = `<svg width="${left + 53 * step + 4}" height="${(y1 - y0 + 1) * blockH}" role="img" aria-label="Calendar heatmap of daily listening">${parts.join("")}</svg>`;
+  [1, 3, 5].forEach((r) =>
+    parts.push(`<text class="heat-lbl" x="${left - 6}" y="${top + r * step + cell - 2}" text-anchor="end">${["Mon", "Wed", "Fri"][(r - 1) / 2]}</text>`)
+  );
+  for (let d = 0; d < days; d++) {
+    const dt = new Date(jan1 + d * 864e5);
+    const iso = dt.toISOString().slice(0, 10);
+    const off = off0 + d;
+    const x = left + Math.floor((d + wd0) / 7) * step,
+      yy = top + dt.getUTCDay() * step;
+    const inside = off >= lo && off <= hi;
+    const v = byDay.get(off) || 0;
+    const fill = !inside ? HEAT_OUTSIDE : v > 0 ? heatColor(v / max) : HEAT_EMPTY;
+    parts.push(
+      `<rect class="heat-cell${inside ? " in" : ""}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="2" fill="${fill}"` +
+        (inside ? ` data-d="${iso}" data-o="${off}" data-v="${v}"` : ' opacity="0.5"') + `/>`
+    );
+  }
+  host.innerHTML = `<svg width="${left + 53 * step + 4}" height="${top + 7 * step}" role="img" aria-label="Calendar heatmap of daily listening in ${y}">${parts.join("")}</svg>`;
 
-  const legend = document.getElementById("heat-legend");
-  legend.innerHTML =
-    `Less ${[0, 0.2, 0.4, 0.65, 1].map((f) => `<i style="background:${f === 0 ? "#f1eaf8" : heatColor(f)}"></i>`).join("")} More` +
-    `<span> · scaled to your busier days (95th percentile)</span>`;
+  // Linear legend from 0 to this year's busiest day.
+  document.getElementById("heat-legend").innerHTML = [0, 0.25, 0.5, 0.75, 1]
+    .map((f) => `<span><i style="background:${f === 0 ? HEAT_EMPTY : heatColor(f)}"></i>${fmtNum(f * max)}</span>`)
+    .join("") + `<span>${metric === "plays" ? "plays" : "min"}</span>`;
 }
 
 function wireHeatmap() {
@@ -3309,15 +3346,11 @@ function wireHeatmap() {
   host.addEventListener("mousemove", (e) => {
     const c = e.target.closest(".heat-cell.in");
     if (!c) return void (tip.hidden = true);
-    const date = new Date(c.dataset.d + "T00:00:00Z").toLocaleDateString(undefined, {
-      timeZone: "UTC",
-      weekday: "short",
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
     const v = +c.dataset.v;
-    tip.innerHTML = `<strong>${date}</strong><br>${v > 0 ? heatValueLabel(v) : "No listening"}` + (walkAvailable() && v > 0 ? `<br><span class="web-tags">Click to walk this day</span>` : "");
+    const topA = v > 0 && heatTopArtists().get(+c.dataset.o);
+    tip.innerHTML = `<strong>${fmtHeatDate(c.dataset.d)}</strong><br>${heatValueLabel(v)}` +
+      (topA ? `<br>Top artist: ${escHtml(topA[0])} (${heatValueLabel(metric === "plays" ? topA[1] : topA[1] / 60000)})` : "") +
+      (walkAvailable() && v > 0 ? `<br><span class="web-tags">Click to walk this day</span>` : "");
     tip.hidden = false;
     const r = wrap.getBoundingClientRect();
     placeTip(tip, e.clientX - r.left, e.clientY - r.top, r.width, r.height);
@@ -3331,16 +3364,15 @@ function wireHeatmap() {
     input.dispatchEvent(new Event("change"));
     document.getElementById("walk-card").scrollIntoView({ behavior: "smooth", block: "center" });
   });
+  document.getElementById("heat-prev").addEventListener("click", () => { heatYear--; renderHeatmap(); });
+  document.getElementById("heat-next").addEventListener("click", () => { heatYear++; renderHeatmap(); });
   let timer = 0,
     lastW = 0;
   window.addEventListener("resize", () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       const w = host.clientWidth;
-      if (w && w !== lastW) {
-        lastW = w;
-        renderHeatmap();
-      }
+      if (w && w !== lastW) { lastW = w; renderHeatmap(); }
     }, 200);
   });
 }
@@ -3403,11 +3435,11 @@ function renderRiver() {
   const unit = metric === "plays" ? 1 : 1 / 60000;
 
   const byTag = riverGenreSeries(DATA.artists, DATA.genres || [], lo, hi, bIdx, B, col, unit);
-  const count = +document.getElementById("river-count").value || 12;
+  const count = +document.getElementById("river-count").value;
   const keys = [...byTag]
     .map(([tg, arr]) => [tg, arr.reduce((s, v) => s + v, 0)])
     .sort((x, y) => y[1] - x[1])
-    .slice(0, count)
+    .slice(0, count || undefined)
     .map(([tg]) => tg);
   if (!keys.length) {
     host.innerHTML = `<p class="web-empty">No classified listening in this range.</p>`;
@@ -3434,7 +3466,7 @@ function renderRiver() {
     [H - m.b, m.t]
   );
   const area = d3.area().x((_, i) => x(i)).y0((d) => y(d[0])).y1((d) => y(d[1])).curve(d3.curveBasis);
-  const color = (k) => `hsl(${((DATA.genres || []).indexOf(k) * 137.508) % 360} 75% 58%)`;
+  const color = (k) => genreColor((DATA.genres || []).indexOf(k));
 
   const svg = d3.select(host).append("svg").attr("width", W).attr("height", H)
     .attr("role", "img").attr("aria-label", "Streamgraph of listening by genre over time");
@@ -3603,12 +3635,12 @@ function drawCompare() {
   const xy = (n) => cmpPt(n);
   const zs = Math.max(1, Math.min(3, Math.sqrt(cmp.zoom.k)));
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#12061f";
+  ctx.fillStyle = chartColors().bg;
   ctx.fillRect(0, 0, w, h);
   const fs = Math.max(11, Math.min(15, w / 66));
 
   ctx.globalAlpha = 0.14;
-  ctx.fillStyle = "#c9b8e0";
+  ctx.fillStyle = chartColors().muted;
   for (const n of L.nodes) {
     const [x, y] = xy(n);
     ctx.beginPath();
@@ -3633,8 +3665,8 @@ function drawCompare() {
   // Arrow between the two periods' centres of mass.
   if (r.cA && r.cB) {
     const [ax, ay] = xy(r.cA), [bx, by] = xy(r.cB);
-    ctx.strokeStyle = "#fff";
-    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = chartColors().text;
+    ctx.fillStyle = chartColors().text;
     ctx.lineWidth = 2.5;
     ctx.setLineDash([6, 5]);
     ctx.beginPath();
@@ -3669,19 +3701,19 @@ function drawCompare() {
     const bx = { x0: x - tw / 2, x1: x + tw / 2, y0: y - 24, y1: y - 8 };
     if (boxes.some((b) => bx.x0 < b.x1 && bx.x1 > b.x0 && bx.y0 < b.y1 && bx.y1 > b.y0)) continue;
     boxes.push(bx);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = chartColors().text;
     ctx.fillText(L.nodes[k].name, x, y - 12);
   }
   if (cmp.hover >= 0) {
     const [x, y] = xy(L.nodes[cmp.hover]);
-    ctx.strokeStyle = "#fff";
+    ctx.strokeStyle = chartColors().text;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(x, y, 10, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.textAlign = "left";
-  ctx.fillStyle = "#c9b8e0";
+  ctx.fillStyle = chartColors().muted;
   ctx.font = `${fs + 1}px Inter, system-ui, sans-serif`;
   if (!r.ta || !r.tb) ctx.fillText(!r.ta && !r.tb ? "No listening in either period." : `No listening in period ${r.ta ? "B" : "A"}.`, 14, 26);
   else ctx.fillText("Dashed arrow: where the centre of your listening moved, A → B", 14, 26);
@@ -3891,16 +3923,20 @@ function renderArtistWeb() {
   const maxMs = Math.max(...nodes.map(nodeVal));
   const radius = (n) => 9 + 24 * Math.sqrt(nodeVal(n) / maxMs);
   // Colour by each artist's top Last.fm tag (commonest tags get palette colours) or by link cluster.
-  const byTag = document.getElementById("web-color").value === "tag";
+  const colorMode = document.getElementById("web-color").value;
+  const byTag = colorMode === "tag", byGenre = colorMode === "genre";
   const tagTally = new Map();
   for (const n of nodes) if (n.tags && n.tags[0]) tagTally.set(n.tags[0], (tagTally.get(n.tags[0]) || 0) + 1);
   const legendTags = [...tagTally].sort((x, y) => y[1] - x[1]).slice(0, WEB_PALETTE.length).map(([tg]) => tg);
   const color = (n) => {
+    if (byGenre) return n.g != null ? genreColor(n.g) : "#8b7aa8";
     if (!byTag) return WEB_PALETTE[n.group % WEB_PALETTE.length];
     const i = n.tags && n.tags[0] ? legendTags.indexOf(n.tags[0]) : -1;
     return i >= 0 ? WEB_PALETTE[i] : "#8b7aa8";
   };
-  document.getElementById("web-legend").innerHTML = byTag
+  document.getElementById("web-legend").innerHTML = byGenre
+    ? [...new Set(nodes.map(n => n.g))].map(g => `<span><i style="background:${g != null ? genreColor(g) : "#8b7aa8"}"></i>${g != null ? escHtml(DATA.genres[g]) : "unclassified"}</span>`).join("")
+    : byTag
     ? legendTags.map((tg, i) => `<span><i style="background:${WEB_PALETTE[i]}"></i>${escHtml(tg)}</span>`).join("") +
       `<span><i style="background:#8b7aa8"></i>other</span>`
     : "";
@@ -3925,7 +3961,8 @@ function renderArtistWeb() {
     .attr("stroke-width", (l) => 1 + 5 * (l.w / wMax))
     .attr("stroke-opacity", (l) => 0.18 + 0.5 * (l.w / wMax));
 
-  const node = root.append("g").selectAll("g").data(nodes).join("g").attr("class", "web-node");
+  const node = root.append("g").selectAll("g").data(nodes).join("g")
+    .attr("class", (_, i) => i < 15 ? "web-node labeled" : "web-node");
   node.append("circle").attr("r", radius)
     .attr("fill", (n) => (n.image ? `url(#web-img-${n.idx})` : color(n)))
     .attr("stroke", color).attr("stroke-width", 3);
@@ -3994,14 +4031,14 @@ function renderArtistWeb() {
 }
 
 function wireWebControls() {
-  // Default to Last.fm links / tag colours when that data has been fetched.
+  // Upstream defaults: played together, coloured by genre; extra colour modes stay in Advanced.
   const hasLinks = (DATA.lastfm_links || []).length > 0;
   const linksSel = document.getElementById("web-links"),
     colorSel = document.getElementById("web-color");
   linksSel.querySelector('option[value="lastfm"]').disabled = !hasLinks;
   colorSel.querySelector('option[value="tag"]').disabled = !tagsAvailable();
-  linksSel.value = hasLinks ? "lastfm" : "session";
-  colorSel.value = tagsAvailable() ? "tag" : "cluster";
+  linksSel.value = "session";
+  colorSel.value = DATA.genres?.length ? "genre" : tagsAvailable() ? "tag" : "cluster";
   for (const id of ["web-count", "web-links", "web-color"])
     document.getElementById(id).addEventListener("change", renderArtistWeb);
   let timer = 0,
@@ -4034,6 +4071,153 @@ if (document.fonts && document.fonts.load) {
     .then(redrawCanvases)
     .catch(() => {});
   document.fonts.addEventListener("loadingdone", redrawCanvases);
+}
+
+/* ---------- Compact settings, tabs and deferred chart rendering ---------- */
+function applyDashboardTheme(theme, persist = true) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  if (persist) {
+    try { localStorage.setItem("spotify-dashboard-theme", dark ? "dark" : "light"); } catch {}
+  }
+  chartPalette = null;
+  const palette = chartColors();
+  Chart.defaults.color = palette.muted;
+  Chart.defaults.borderColor = palette.grid;
+  for (const chart of Object.values(state.charts)) {
+    if (!chart) continue;
+    chart.options.color = palette.muted;
+    for (const scale of Object.values(chart.options.scales || {})) {
+      scale.ticks = { ...scale.ticks, color: palette.muted };
+      scale.grid = { ...scale.grid, color: palette.grid };
+    }
+    chart.update("none");
+  }
+  for (const artist of race.data?.artists || []) artist.color = raceColorOf(artist.id);
+  const button = document.getElementById("theme-toggle");
+  button.textContent = dark ? "Light mode" : "Dark mode";
+  button.setAttribute("aria-pressed", String(dark));
+  button.title = dark ? "Switch to light mode" : "Switch to dark mode";
+  for (const view of dashboardViews) {
+    if ([renderHeatmap, renderRiver, renderArtistWeb].includes(view.render)) view.dirty = true;
+  }
+  paintDashboardViews();
+  redrawCanvases();
+}
+
+function wireThemeToggle() {
+  applyDashboardTheme(isDarkTheme() ? "dark" : "light", false);
+  document.getElementById("theme-toggle").addEventListener("click", () => {
+    applyDashboardTheme(isDarkTheme() ? "light" : "dark");
+  });
+}
+
+const dashboardViews = [];
+
+function viewIsVisible(node) {
+  return !!node && !node.closest("[hidden]") && !node.closest("details:not([open])");
+}
+
+function syncCompactSettings() {
+  for (const button of document.querySelectorAll("button[data-setting]")) {
+    const select = document.getElementById(button.dataset.setting);
+    const option = select && [...select.options].find(o => o.value === button.dataset.value);
+    button.disabled = !select || select.disabled || !option || option.disabled;
+    button.setAttribute("aria-pressed", String(!!select && select.value === button.dataset.value));
+  }
+}
+
+function applyCompactSetting(button) {
+  const select = document.getElementById(button.dataset.setting);
+  if (!select || button.disabled) return;
+  select.value = button.dataset.value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  syncCompactSettings();
+}
+
+function paintDashboardViews() {
+  for (const view of dashboardViews) {
+    if (!view.dirty || !viewIsVisible(view.node)) continue;
+    const rect = view.node.getBoundingClientRect();
+    if (!view.seen && (rect.top > window.innerHeight + 200 || rect.bottom < -200)) continue;
+    if (!view.node.clientWidth) continue;
+    view.seen = true;
+    view.dirty = false;
+    view.render();
+  }
+}
+
+function refreshDashboardViews() {
+  for (const view of dashboardViews) view.dirty = true;
+  paintDashboardViews();
+}
+
+function selectDashboardTab(bar, button, focus = false) {
+  for (const tab of bar.querySelectorAll('[role="tab"]')) {
+    const active = tab === button;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    const pane = document.getElementById(tab.getAttribute("aria-controls"));
+    pane.hidden = !active;
+    if (!active && pane.contains(document.getElementById("c-map"))) tastePause();
+    if (!active && pane.contains(document.getElementById("web-host")) && webSim) webSim.stop();
+    if (active) {
+      for (const view of dashboardViews) if (pane.contains(view.node)) view.dirty = true;
+    }
+  }
+  if (focus) button.focus();
+  for (const chart of Object.values(state.charts)) if (chart) chart.resize();
+  paintDashboardViews();
+}
+
+function wireDashboardInterface() {
+  const hasMap = tasteAvailable();
+  document.getElementById("tab-pane-map").hidden = !hasMap;
+  document.getElementById("taste-section").hidden = !hasMap;
+  document.getElementById("c-map").closest(".chart-card").hidden = !hasMap;
+  document.getElementById("walk-card").hidden = !walkAvailable();
+  document.getElementById("cmp-card").hidden = !hasMap;
+  document.getElementById("river-card").hidden = !(DATA.genres?.length && typeof d3 !== "undefined");
+  for (const [id, render] of [
+    ["c-race", renderRace], ["heat-host", renderHeatmap],
+    ["river-host", renderRiver], ["web-host", renderArtistWeb],
+    ["c-map", renderTasteViews], ["walk-card", renderTasteViews], ["cmp-card", renderTasteViews],
+  ]) {
+    const node = document.getElementById(id);
+    dashboardViews.push({ node, render, dirty: true, seen: false });
+  }
+  for (const bar of document.querySelectorAll("[data-tabs]")) {
+    const tabs = [...bar.querySelectorAll('[role="tab"]')];
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => selectDashboardTab(bar, tab));
+      tab.addEventListener("keydown", e => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+        e.preventDefault();
+        const available = tabs.filter(t => !t.hidden && !t.disabled);
+        const i = available.indexOf(tab);
+        const next = e.key === "Home" ? 0 : e.key === "End" ? available.length - 1
+          : (i + (e.key === "ArrowRight" ? 1 : -1) + available.length) % available.length;
+        selectDashboardTab(bar, available[next], true);
+      });
+    }
+  }
+  for (const button of document.querySelectorAll("button[data-setting]")) {
+    button.addEventListener("click", () => applyCompactSetting(button));
+  }
+  document.addEventListener("change", syncCompactSettings);
+  for (const details of document.querySelectorAll("details")) {
+    details.addEventListener("toggle", () => {
+      if (!details.open) return;
+      for (const view of dashboardViews) if (details.contains(view.node)) view.dirty = true;
+      paintDashboardViews();
+    });
+  }
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(paintDashboardViews, { rootMargin: "200px" });
+    for (const view of dashboardViews) observer.observe(view.node);
+  }
+  window.addEventListener("scroll", paintDashboardViews, { passive: true });
+  syncCompactSettings();
 }
 
 bootstrap();

@@ -1,426 +1,627 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Spotify Listening — Audio Analytics</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,900;1,9..144,500&family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js" integrity="sha384-CjloA8y00+1SDAUkjs099PVfnY2KmDC2BZnws9kh8D/lX1s46w6EPhpXdqMfjK6i" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/dashboard.css" />
-</head>
-<body>
-  <script id="dash-data" type="application/json">__DATA_JSON__</script>
-  <div class="wrap">
-    <nav class="toc" aria-label="Jump to sections">
-      <div class="toc-inner">
-        <span class="toc-label">Jump to...</span>
-        <a href="#snapshot">Snapshot</a>
-        <a href="#trends">Trends</a>
-        <a href="#heatmap">Heatmap</a>
-        <a href="#artist">Artist dive</a>
-        <a href="#artist-web">Artist web</a>
-        <a href="#taste-section" id="toc-taste" hidden>Taste map</a>
-        <a href="#recent-plays">Recent plays</a>
-        <a href="#rankings">Rankings</a>
-      </div>
-    </nav>
-    <header class="hero">
-      <div class="hero-top">
-        <div class="hero-lead">
-          <p class="eyebrow">A listening record</p>
-          <h1>your music history</h1>
-          <p class="hero-stats" id="pills-host"></p>
-          <p class="hero-data-note" id="hero-data-note" aria-live="polite" hidden></p>
-          <div class="refresh-bar">
-            <button type="button" id="btn-authorize">Re-authorize</button>
-            <button type="button" id="btn-pull">Refresh</button>
-            <button type="button" id="btn-refresh">Rescrape</button>
-            <label class="metric-switch" id="metric-switch" data-metric="minutes">
-              <span class="metric-switch-lbl" data-metric-lbl="minutes">Minutes</span>
-              <span class="metric-switch-track">
-                <input type="checkbox" id="metric-toggle-input" />
-                <span class="metric-switch-thumb"></span>
-              </span>
-              <span class="metric-switch-lbl" data-metric-lbl="plays">Plays</span>
-            </label>
-            <div id="refresh-status">
-              <div id="refresh-bar-wrap"><div id="refresh-bar"></div></div>
-              <div id="refresh-msg"></div>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+    (() => {
+      let theme;
+      try { theme = localStorage.getItem("spotify-dashboard-theme"); } catch {}
+      if (theme !== "dark" && theme !== "light") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+    <title>Spotify Listening — Audio Analytics</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,900;1,9..144,500&amp;family=Inter:wght@400;500;600;700;800&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js" integrity="sha384-CjloA8y00+1SDAUkjs099PVfnY2KmDC2BZnws9kh8D/lX1s46w6EPhpXdqMfjK6i" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="/dashboard.css">
+  </head>
+  <body>
+    <script id="dash-data" type="application/json">__DATA_JSON__</script>
+    <div class="wrap">
+      <nav class="toc" aria-label="Jump to sections">
+        <div class="toc-inner">
+          <span class="toc-label">Jump to...</span>
+          <a href="#snapshot">Snapshot</a>
+          <a href="#rankings">Rankings</a>
+          <a href="#over-time">Over Time</a>
+          <a href="#taste">Taste</a>
+          <a href="#artist">Artist Deep Dive</a>
+          <a href="#recent-plays">Recent Plays</a>
+        </div>
+      </nav>
+      <header class="hero">
+        <div class="hero-top">
+          <div class="hero-lead">
+            <p class="eyebrow">A listening record</p>
+            <h1>your music history</h1>
+            <p class="hero-stats" id="pills-host"></p>
+            <p class="hero-data-note" id="hero-data-note" aria-live="polite" hidden=""></p>
+            <div class="refresh-bar">
+              <button type="button" id="btn-authorize">Re-authorize</button>
+              <button type="button" id="btn-pull">Refresh</button>
+              <button type="button" id="btn-refresh">Rescrape</button>
+              <button type="button" class="secondary" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false">Dark mode</button>
+              <div id="refresh-status">
+                <div id="refresh-bar-wrap">
+                  <div id="refresh-bar"></div>
+                </div>
+                <div id="refresh-msg"></div>
+              </div>
+              <details class="advanced-settings">
+                <summary>Advanced</summary>
+                <div class="advanced-body">
+                  <label class="metric-switch" id="metric-switch" data-metric="minutes">
+                    <span class="metric-switch-lbl" data-metric-lbl="minutes">Minutes</span>
+                    <span class="metric-switch-track">
+                      <input type="checkbox" id="metric-toggle-input">
+                      <span class="metric-switch-thumb"></span>
+                    </span>
+                    <span class="metric-switch-lbl" data-metric-lbl="plays">Plays</span>
+                  </label>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div class="vinyl" aria-hidden="true"></div>
+        </div>
+        <div class="filter-bar">
+          <div class="field">
+            <label for="f-from">From</label>
+            <input id="f-from" type="date">
+          </div>
+          <div class="field">
+            <label for="f-to">To</label>
+            <input id="f-to" type="date">
+          </div>
+          <div class="field">
+            <label>&amp;nbsp;</label>
+            <div style="display:flex;gap:0.45rem;">
+              <button type="button" id="btn-apply">Apply range</button>
+              <button type="button" class="secondary" id="btn-reset">Full history</button>
             </div>
           </div>
         </div>
-        <div class="vinyl" aria-hidden="true"></div>
-      </div>
-      <div class="filter-bar">
-        <div class="field">
-          <label for="f-from">From</label>
-          <input id="f-from" type="date" />
+      </header>
+      <section id="snapshot" class="anchor-section" aria-label="Snapshot">
+        <div id="kpi-host" class="kpi-grid"></div>
+      </section>
+      <section id="rankings" class="anchor-section">
+        <div class="section-title">
+          <h2>Rankings</h2>
+          <span>Your favorite artists, albums, and tracks</span>
         </div>
-        <div class="field">
-          <label for="f-to">To</label>
-          <input id="f-to" type="date" />
+        <div class="tabs" role="tablist" data-tabs="rank">
+          <button type="button" role="tab" aria-selected="true" aria-controls="pane-artists" id="tab-pane-artists" tabindex="0">Artists</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="pane-albums" id="tab-pane-albums" tabindex="-1">Albums</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="pane-tracks" id="tab-pane-tracks" tabindex="-1">Tracks</button>
         </div>
-        <div class="field">
-          <label>&nbsp;</label>
-          <div style="display:flex;gap:0.45rem;">
-            <button type="button" id="btn-apply">Apply range</button>
-            <button type="button" class="secondary" id="btn-reset">Full history</button>
+        <div class="rank-card" data-section="artists" id="pane-artists" role="tabpanel" aria-labelledby="tab-pane-artists">
+          <div class="rank-head">
+            <h3>Artists</h3>
+            <input type="search" id="srch-artists" placeholder="Search artists…">
+          </div>
+          <div class="podium" id="pod-artists"></div>
+          <div class="list">
+            <div class="row head">
+              <span></span>
+              <span>Name</span>
+              <span class="num-head" id="hd-artists-2">Streams</span>
+              <span class="num-head" id="hd-artists-3">Minutes</span>
+            </div>
+            <div id="list-artists"></div>
           </div>
         </div>
-      </div>
-    </header>
-
-    <section id="snapshot" class="anchor-section" aria-label="Snapshot"><div id="kpi-host" class="kpi-grid"></div></section>
-
-    <section id="trends" class="anchor-section">
-    <div class="section-title">
-      <h2>Rolling trends</h2>
-      <span>Minutes streamed &amp; play counts over time</span>
-    </div>
-    <div class="chart-stack">
-      <div class="chart-card chart-card--full">
-        <div class="anim-head">
-          <h3>Top listens over time</h3>
-          <div class="anim-controls">
-            <button type="button" id="race-play">Play</button>
-            <button type="button" class="secondary" id="race-restart">Restart</button>
-            <select id="race-view" aria-label="What the lines show">
-              <option value="value" selected>Minutes</option>
-              <option value="share">% of all listening</option>
-              <option value="streak">Listening streak</option>
-              <option value="top1">Longest #1 streak</option>
-            </select>
-            <select id="race-kind" aria-label="What to rank">
-              <option value="artists" selected>Artists</option>
-              <option value="tracks">Tracks</option>
-              <option value="albums">Albums</option>
-              <option value="tags">Tags</option>
-            </select>
-            <select id="race-trail" aria-label="Minutes counted over">
-              <option value="7">Last 7 days</option>
-              <option value="30" selected>Last 30 days</option>
-              <option value="90">Last 90 days</option>
-              <option value="0">All time</option>
-            </select>
-            <select id="race-speed" aria-label="Playback speed">
-              <option value="90">Slow (90 s)</option>
-              <option value="45" selected>Normal (45 s)</option>
-              <option value="20">Fast (20 s)</option>
-              <option value="10">Very fast (10 s)</option>
-            </select>
-            <select id="race-window" aria-label="Visible time window">
-              <option value="28">4 weeks</option>
-              <option value="84" selected>12 weeks</option>
-              <option value="364">1 year</option>
-              <option value="0">Whole range</option>
-            </select>
+        <div class="rank-card" data-section="albums" id="pane-albums" role="tabpanel" aria-labelledby="tab-pane-albums" hidden="">
+          <div class="rank-head">
+            <h3>Albums</h3>
+            <input type="search" id="srch-albums" placeholder="Search albums…">
+          </div>
+          <div class="podium" id="pod-albums"></div>
+          <div class="list">
+            <div class="row head">
+              <span></span>
+              <span>Album</span>
+              <span class="artist-head">Artist</span>
+              <span class="num-head" id="hd-albums-metric">Minutes</span>
+            </div>
+            <div id="list-albums"></div>
           </div>
         </div>
-        <div class="race-filter">
-          <select id="race-fmode" aria-label="Artist filter mode">
-            <option value="only" selected>Only show artist</option>
-            <option value="hide">Hide artist</option>
-          </select>
-          <input id="race-artist-input" list="race-artist-dl" type="search" placeholder="Filter by artist…" />
-          <datalist id="race-artist-dl"></datalist>
-          <div class="race-chips" id="race-chips"></div>
-          <button type="button" class="secondary" id="race-clear" hidden>Clear</button>
-          <select id="race-tag" aria-label="Filter by Last.fm tag" hidden></select>
-        </div>
-        <div class="race-host"><canvas id="c-race" role="img" aria-label="Animated line graph of top artists' minutes over time"></canvas></div>
-        <input type="range" id="race-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub through time" />
-        <div class="race-ticks" id="race-ticks" aria-hidden="true"></div>
-      </div>
-      <div class="chart-card chart-card--full" id="river-card" hidden>
-        <div class="anim-head">
-          <h3>Taste river</h3>
-          <div class="anim-controls">
-            <select id="river-count" aria-label="How many genres to show">
-              <option value="8">Top 8 genres</option>
-              <option value="12" selected>Top 12 genres</option>
-              <option value="16">Top 16 genres</option>
-              <option value="24">Top 24 genres</option>
-            </select>
+        <div class="rank-card" data-section="tracks" id="pane-tracks" role="tabpanel" aria-labelledby="tab-pane-tracks" hidden="">
+          <div class="rank-head">
+            <h3>Tracks</h3>
+            <input type="search" id="srch-tracks" placeholder="Search tracks…">
+          </div>
+          <div class="podium" id="pod-tracks"></div>
+          <div class="list">
+            <div class="row head">
+              <span></span>
+              <span>Track</span>
+              <span class="artist-head">Artist</span>
+              <span class="num-head" id="hd-tracks-metric">Minutes</span>
+            </div>
+            <div id="list-tracks"></div>
           </div>
         </div>
-        <div class="river-wrap">
-          <div class="river-host" id="river-host"></div>
-          <div class="web-tip" id="river-tip" hidden></div>
+      </section>
+      <section id="over-time" class="anchor-section">
+        <div class="section-title">
+          <h2>Over Time</h2>
+          <span>Minutes streamed &amp; play counts over time</span>
         </div>
-        <p class="race-note">Stream width shows listening by genre, in minutes or plays. Each classified artist contributes to one genre; artists without a genre are excluded. Hover a stream for details.</p>
-      </div>
-      <div class="chart-card chart-card--full chart-card--tall">
-        <h3 id="h-month">Minutes by month</h3>
-        <div class="chart-canvas-wrap chart-canvas-wrap--line"><canvas id="c-month"></canvas></div>
-      </div>
-      <div class="chart-card chart-card--full chart-card--tall">
-        <h3 id="h-year">Minutes by year</h3>
-        <div class="chart-canvas-wrap chart-canvas-wrap--line"><canvas id="c-year"></canvas></div>
-      </div>
-    </div>
-    </section>
-
-    <section id="heatmap" class="anchor-section">
-    <div class="section-title">
-      <h2>Daily heatmap</h2>
-      <span>Every day of your listening at a glance</span>
-    </div>
-    <div class="chart-card chart-card--full">
-      <h3 id="heat-title">Plays per day</h3>
-      <p class="heat-summary" id="heat-summary"></p>
-      <div class="heat-wrap">
-        <div class="heat-host" id="heat-host"></div>
-        <div class="web-tip" id="heat-tip" hidden></div>
-      </div>
-      <div class="heat-legend" id="heat-legend"></div>
-    </div>
-    </section>
-
-    <section id="artist" class="anchor-section">
-    <div class="section-title">
-      <h2>Artist deep dive</h2>
-      <span>Search an artist to see their monthly listening</span>
-    </div>
-    <div class="chart-card chart-card--full chart-card--tall">
-      <div class="artist-controls">
-        <input id="artist-input" list="artist-dl" type="search" placeholder="Search or pick an artist…" />
-        <datalist id="artist-dl"></datalist>
-        <p id="artist-blurb"></p>
-      </div>
-      <div class="artist-chart-host chart-canvas-wrap chart-canvas-wrap--line"><canvas id="c-artist"></canvas></div>
-    </div>
-    </section>
-
-    <section id="artist-web" class="anchor-section">
-    <div class="section-title">
-      <h2>Artist web</h2>
-      <span>Top artists linked by Last.fm similarity or by playing them in the same session</span>
-    </div>
-    <div class="chart-card chart-card--full">
-      <div class="web-controls">
-        <label for="web-count">Artists</label>
-        <select id="web-count">
-          <option value="25">Top 25</option>
-          <option value="40" selected>Top 40</option>
-          <option value="60">Top 60</option>
-          <option value="80">Top 80</option>
-        </select>
-        <label for="web-links">Links</label>
-        <select id="web-links">
-          <option value="lastfm">Last.fm similar</option>
-          <option value="session">Same session</option>
-        </select>
-        <label for="web-color">Color</label>
-        <select id="web-color">
-          <option value="tag">Top tag</option>
-          <option value="cluster">Cluster</option>
-        </select>
-        <span class="web-hint" id="web-hint">Drag nodes · scroll to zoom · hover to highlight</span>
-      </div>
-      <div class="web-legend" id="web-legend"></div>
-      <div class="web-host" id="web-host"></div>
-      <div class="web-tip" id="web-tip" hidden></div>
-    </div>
-    </section>
-
-    <section id="taste-section" class="anchor-section" hidden>
-    <div class="section-title">
-      <h2>Taste map</h2>
-      <span>Your artists placed by Last.fm similarity, lighting up as you discover them</span>
-    </div>
-    <p class="race-note" id="taste-status" hidden></p>
-    <div class="chart-card chart-card--full" hidden>
-      <div class="anim-head">
-        <h3>Where your listening lives</h3>
-        <div class="anim-controls">
-          <button type="button" id="map-play">Play</button>
-          <button type="button" class="secondary" id="map-restart">Restart</button>
-          <select id="map-overlay" aria-label="Map overlay">
-            <option value="none" selected>No overlay</option>
-            <option value="trail">Trail: last 30 days' center</option>
-            <option value="trailAll">Trail: all-time center</option>
-            <option value="explore">Glow explored territory</option>
-          </select>
-          <select id="map-mode" aria-label="Which artists to light up">
-            <option value="ever" selected>Everything heard so far</option>
-            <option value="recent">Last 30 days</option>
-          </select>
-          <select id="map-layout" aria-label="How the map is arranged">
-            <option value="similarity" selected>Layout: similarity</option>
-            <option value="genre">Layout: anchored by genre</option>
-          </select>
-          <select id="map-color" aria-label="What the dot colors mean">
-            <option value="tag" selected>Color: top tag</option>
-            <option value="recency">Color: recency of listening</option>
-            <option value="rank">Color: recency, ranked</option>
-          </select>
-          <button type="button" class="secondary" id="map-reset" hidden>Reset view</button>
-          <select id="map-labels" aria-label="Which labels to show">
-            <option value="artists" selected>Labels: artist names</option>
-            <option value="zones">Labels: genres</option>
-            <option value="both">Labels: names + genres</option>
-            <option value="none">Labels: none</option>
-          </select>
-          <select id="map-zonemode" aria-label="How genre labels behave">
-            <option value="steady" selected>Genre labels: steady</option>
-            <option value="reactive">Genre labels: react to listening</option>
-          </select>
-          <select id="map-ghosts" aria-label="What to do with artists you have not discovered yet">
-            <option value="dim" selected>Undiscovered: dimmed</option>
-            <option value="hide">Undiscovered: hidden</option>
-          </select>
-          <select id="map-speed" aria-label="Playback speed">
-            <option value="90">Slow (90 s)</option>
-              <option value="45" selected>Normal (45 s)</option>
-              <option value="20">Fast (20 s)</option>
-              <option value="10">Very fast (10 s)</option>
-          </select>
+        <div class="chart-stack">
+          <div class="chart-card chart-card--full" id="trend-card">
+            <div class="anim-head">
+              <h3>Listening Over Time</h3>
+            </div>
+            <div class="tabs" role="tablist" data-tabs="trend">
+              <button type="button" role="tab" aria-selected="true" aria-controls="pane-month" id="tab-pane-month" tabindex="0">Month</button>
+              <button type="button" role="tab" aria-selected="false" aria-controls="pane-year" id="tab-pane-year" tabindex="-1">Year</button>
+            </div>
+            <div class="trend-pane" id="pane-month" role="tabpanel" aria-labelledby="tab-pane-month">
+              <h3 id="h-month">Minutes by month</h3>
+              <div class="chart-canvas-wrap chart-canvas-wrap--line">
+                <canvas id="c-month"></canvas>
+              </div>
+            </div>
+            <div class="trend-pane" id="pane-year" role="tabpanel" aria-labelledby="tab-pane-year" hidden="">
+              <h3 id="h-year">Minutes by year</h3>
+              <div class="chart-canvas-wrap chart-canvas-wrap--line">
+                <canvas id="c-year"></canvas>
+              </div>
+            </div>
+          </div>
+          <div class="chart-card chart-card--full">
+            <div class="anim-head">
+              <h3 id="heat-title">Minutes per day</h3>
+              <div class="heat-nav">
+                <button type="button" class="secondary" id="heat-prev" aria-label="Previous year">‹</button>
+                <span id="heat-year" aria-live="polite"></span>
+                <button type="button" class="secondary" id="heat-next" aria-label="Next year">›</button>
+              </div>
+            </div>
+            <p class="heat-summary" id="heat-summary"></p>
+            <div class="heat-wrap">
+              <div class="heat-host" id="heat-host"></div>
+              <div class="web-tip" id="heat-tip" hidden=""></div>
+            </div>
+            <div class="heat-legend" id="heat-legend"></div>
+          </div>
+          <div class="chart-card chart-card--full">
+            <div class="anim-head">
+              <h3>Top listens over time</h3>
+              <div class="anim-controls">
+                <button type="button" id="race-play">Play</button>
+              </div>
+            </div>
+            <div class="race-controls">
+              <div class="seg-group">
+                <span class="seg-label">Rank</span>
+                <div class="seg" role="group" aria-label="Rank">
+                  <button type="button" data-setting="race-kind" data-value="artists" aria-pressed="false">Artists</button>
+                  <button type="button" data-setting="race-kind" data-value="tracks" aria-pressed="false">Tracks</button>
+                  <button type="button" data-setting="race-kind" data-value="albums" aria-pressed="false">Albums</button>
+                </div>
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">Counted over</span>
+                <div class="seg" role="group" aria-label="Counted over">
+                  <button type="button" data-setting="race-trail" data-value="7" aria-pressed="false">7 days</button>
+                  <button type="button" data-setting="race-trail" data-value="30" aria-pressed="false">30 days</button>
+                  <button type="button" data-setting="race-trail" data-value="0" aria-pressed="false">All time</button>
+                </div>
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">View</span>
+                <div class="seg" role="group" aria-label="View">
+                  <button type="button" data-setting="race-window" data-value="90" aria-pressed="false">3 months</button>
+                  <button type="button" data-setting="race-window" data-value="365" aria-pressed="false">1 year</button>
+                  <button type="button" data-setting="race-window" data-value="0" aria-pressed="false">All</button>
+                </div>
+              </div>
+            </div>
+            <div class="race-host">
+              <canvas id="c-race" role="img" aria-label="Animated line graph of top artists&#x27; minutes over time"></canvas>
+            </div>
+            <input type="range" id="race-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub through time">
+            <div class="race-ticks" id="race-ticks" aria-hidden="true"></div>
+            <details class="advanced-settings">
+              <summary>Advanced</summary>
+              <div class="advanced-body">
+                <label class="advanced-field">
+                  <span>Measure</span>
+                  <select id="race-view" aria-label="What the lines show">
+                    <option value="value" selected="">Minutes</option>
+                    <option value="share">% of all listening</option>
+                    <option value="streak">Listening streak</option>
+                    <option value="top1">Longest #1 streak</option>
+                  </select>
+                </label>
+                <label class="advanced-field">
+                  <span>Playback duration</span>
+                  <select id="race-speed" aria-label="Playback speed">
+                    <option value="90">Slow (90 s)</option>
+                    <option value="45">Long (45 s)</option>
+                    <option value="22" selected="">Normal (22 s)</option>
+                    <option value="20">Fast (20 s)</option>
+                    <option value="10">Very fast (10 s)</option>
+                  </select>
+                </label>
+                <button type="button" class="secondary" id="race-restart">Restart</button>
+                <div class="race-filter">
+                  <select id="race-fmode" aria-label="Artist filter mode">
+                    <option value="only" selected="">Only show artist</option>
+                    <option value="hide">Hide artist</option>
+                  </select>
+                  <input id="race-artist-input" list="race-artist-dl" type="search" placeholder="Filter by artist…">
+                  <datalist id="race-artist-dl"></datalist>
+                  <div class="race-chips" id="race-chips"></div>
+                  <button type="button" class="secondary" id="race-clear" hidden="">Clear</button>
+                  <select id="race-tag" aria-label="Filter by Last.fm tag" hidden=""></select>
+                </div>
+                <select id="race-kind" aria-label="What to rank" hidden="">
+                  <option value="artists" selected="">Artists</option>
+                  <option value="tracks">Tracks</option>
+                  <option value="albums">Albums</option>
+                  <option value="tags">Tags</option>
+                </select>
+                <select id="race-trail" aria-label="Minutes counted over" hidden="">
+                  <option value="7">Last 7 days</option>
+                  <option value="30" selected="">Last 30 days</option>
+                  <option value="90">Last 90 days</option>
+                  <option value="0">All time</option>
+                </select>
+                <select id="race-window" aria-label="Visible time window" hidden="">
+                  <option value="28">4 weeks</option>
+                  <option value="90">3 months</option>
+                  <option value="365" selected="">1 year</option>
+                  <option value="0">All</option>
+                </select>
+                <div class="seg-group">
+                  <span class="seg-label">Additional ranking</span>
+                  <div class="seg" role="group" aria-label="Additional ranking">
+                    <button type="button" data-setting="race-kind" data-value="tags" aria-pressed="false">Tags</button>
+                  </div>
+                </div>
+                <div class="seg-group">
+                  <span class="seg-label">Additional window</span>
+                  <div class="seg" role="group" aria-label="Additional window">
+                    <button type="button" data-setting="race-trail" data-value="90" aria-pressed="false">90 days</button>
+                  </div>
+                </div>
+                <div class="seg-group">
+                  <span class="seg-label">Additional view</span>
+                  <div class="seg" role="group" aria-label="Additional view">
+                    <button type="button" data-setting="race-window" data-value="28" aria-pressed="false">4 weeks</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
-      </div>
-      <div class="web-legend" id="map-legend"></div>
-      <div class="race-host race-host--map"><canvas id="c-map" role="img" aria-label="Map of your top artists arranged by similarity, lighting up over time"></canvas><div class="web-tip" id="map-tip" hidden></div></div>
-      <input type="range" id="map-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub through time" />
-      <div class="race-ticks" id="map-ticks" aria-hidden="true"></div>
-      <p class="race-note">Dot size follows the Minutes/Plays toggle. Colors follow the Color setting (top Last.fm tag, or when you listened to the artist, weighted by how much). Hover a dot for details; scroll to zoom, drag to pan, double-click to reset. Zoom in to reveal more genre labels.</p>
-    </div>
-    <div class="chart-card chart-card--full" id="walk-card" hidden>
-      <div class="anim-head">
-        <h3>Daily map walk</h3>
-        <div class="anim-controls">
-          <button type="button" class="secondary" id="walk-prev" aria-label="Previous day">‹</button>
-          <input type="date" id="walk-date" aria-label="Walk start date" />
-          <button type="button" class="secondary" id="walk-next" aria-label="Next day">›</button>
-          <select id="walk-span" aria-label="Length of the walk">
-            <option value="1" selected>One day</option>
-            <option value="7">One week</option>
-            <option value="0">All time</option>
-          </select>
-          <select id="walk-labels" aria-label="Genre labels on the walk">
-            <option value="reactive" selected>Genre labels: react to the walk</option>
-            <option value="steady">Genre labels: steady</option>
-            <option value="off">Genre labels: off</option>
-          </select>
-          <button type="button" class="secondary" id="walk-reset" hidden>Reset view</button>
-          <button type="button" id="walk-play">Play</button>
-          <button type="button" class="secondary" id="walk-restart">Restart</button>
-          <select id="walk-speed" aria-label="Playback speed">
-            <option value="60">Slow (60 s)</option>
-            <option value="30" selected>Normal (30 s)</option>
-            <option value="15">Fast (15 s)</option>
-            <option value="120">Epic (2 min)</option>
-            <option value="300">Marathon (5 min)</option>
-          </select>
+      </section>
+      <section id="taste" class="anchor-section">
+        <div class="section-title">
+          <h2>Taste</h2>
+          <span>How your listening connects and changes</span>
         </div>
-      </div>
-      <div class="race-host race-host--map"><canvas id="c-walk" role="img" aria-label="A dot hopping between artists on the taste map, one play at a time"></canvas><div class="web-tip" id="walk-tip" hidden></div></div>
-      <input type="range" id="walk-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub through the plays" />
-      <p class="race-note">Each hop is one play (30 s or longer) by an artist on the map (3+ plays), in order. Pick any date, a week, or all time. Hover a dot for details, click one to jump to its next play, scroll to zoom, drag to pan, double-click to reset.</p>
-    </div>
-    <div class="chart-card chart-card--full" id="cmp-card" hidden>
-      <div class="anim-head">
-        <h3>Compare two periods</h3>
-        <div class="anim-controls">
-          <button type="button" class="secondary" id="cmp-reset" hidden>Reset view</button>
-          <select id="cmp-preset" aria-label="Comparison preset">
-            <option value="yoy90" selected>Last 90 days vs a year earlier</option>
-            <option value="prev30">Last 30 days vs the 30 before</option>
-            <option value="year">This year vs last year</option>
-            <option value="custom">Custom dates</option>
-          </select>
+        <div class="chart-card chart-card--full" id="river-card" hidden="">
+          <div class="anim-head">
+            <h3>Taste river</h3>
+            <div class="anim-controls">
+              <div class="seg-group">
+                <span class="seg-label">Genres</span>
+                <div class="seg" role="group" aria-label="Genres">
+                  <button type="button" data-setting="river-count" data-value="12" aria-pressed="false">Top 12</button>
+                  <button type="button" data-setting="river-count" data-value="24" aria-pressed="false">Top 24</button>
+                  <button type="button" data-setting="river-count" data-value="0" aria-pressed="false">All</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="river-wrap">
+            <div class="river-host" id="river-host"></div>
+            <div class="web-tip" id="river-tip" hidden=""></div>
+          </div>
+          <p class="race-note">Stream width shows listening by genre, in minutes or plays. Each classified artist contributes to one genre; artists without a genre are excluded. Hover a stream for details.</p>
+          <details class="advanced-settings">
+            <summary>Advanced</summary>
+            <div class="advanced-body">
+              <select id="river-count" aria-label="How many genres to show" hidden="">
+                <option value="8">Top 8</option>
+                <option value="12" selected="">Top 12</option>
+                <option value="16">Top 16</option>
+                <option value="24">Top 24</option>
+                <option value="0">All</option>
+              </select>
+              <div class="seg-group">
+                <span class="seg-label">Additional counts</span>
+                <div class="seg" role="group" aria-label="Additional counts">
+                  <button type="button" data-setting="river-count" data-value="8" aria-pressed="false">Top 8</button>
+                  <button type="button" data-setting="river-count" data-value="16" aria-pressed="false">Top 16</button>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
-      </div>
-      <div class="cmp-dates">
-        <label class="cmp-a"><i></i>A <input type="date" id="cmp-a0" /> to <input type="date" id="cmp-a1" /></label>
-        <label class="cmp-b"><i></i>B <input type="date" id="cmp-b0" /> to <input type="date" id="cmp-b1" /></label>
-      </div>
-      <div class="web-legend"><span><i style="background:#38bdf8"></i>more in A</span><span><i style="background:#e9d5ff"></i>about the same</span><span><i style="background:#fb923c"></i>more in B</span><span>Dot size = share of that period's listening</span></div>
-      <div class="race-host race-host--map"><canvas id="c-cmp" role="img" aria-label="Taste map coloured by how listening shifted between two periods"></canvas><div class="web-tip" id="cmp-tip" hidden></div></div>
-      <div class="cmp-lists" id="cmp-lists"></div>
-    </div>
-    </section>
-
-    <section id="recent-plays" class="anchor-section">
-    <div class="section-title">
-      <h2>Recently spun</h2>
-      <span>Your last 10 plays</span>
-    </div>
-    <div class="rankings-stack" style="max-width:min(920px,100%);margin:0 auto;">
-      <div class="table-card" style="max-width:none;">
-        <div class="table-head">
-          <h3>Recent plays</h3>
+        <div id="relate-card">
+          <div class="tabs" role="tablist" data-tabs="relate">
+            <button type="button" role="tab" aria-selected="true" aria-controls="pane-web" id="tab-pane-web" tabindex="0">Artist Web</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="pane-map" id="tab-pane-map" tabindex="-1">Taste Map</button>
+          </div>
+          <div id="pane-web" role="tabpanel" aria-labelledby="tab-pane-web">
+            <div class="chart-card chart-card--full">
+              <div class="web-controls">
+                <span class="web-hint" id="web-hint">Drag nodes · scroll to zoom · hover to highlight</span>
+                <div class="seg-group">
+                  <span class="seg-label">Artists</span>
+                  <div class="seg" role="group" aria-label="Artists">
+                    <button type="button" data-setting="web-count" data-value="25" aria-pressed="false">25</button>
+                    <button type="button" data-setting="web-count" data-value="50" aria-pressed="false">50</button>
+                    <button type="button" data-setting="web-count" data-value="75" aria-pressed="false">75</button>
+                  </div>
+                </div>
+                <div class="seg-group">
+                  <span class="seg-label">Linked by</span>
+                  <div class="seg" role="group" aria-label="Linked by">
+                    <button type="button" data-setting="web-links" data-value="session" aria-pressed="false">Played together</button>
+                    <button type="button" data-setting="web-links" data-value="lastfm" aria-pressed="false">Similar artists</button>
+                  </div>
+                </div>
+              </div>
+              <div class="web-legend" id="web-legend"></div>
+              <div class="web-host" id="web-host"></div>
+              <div class="web-tip" id="web-tip" hidden=""></div>
+              <details class="advanced-settings">
+                <summary>Advanced</summary>
+                <div class="advanced-body">
+                  <label class="advanced-field">
+                    <span>Colour by</span>
+                    <select id="web-color">
+                      <option value="genre">Genre</option>
+                      <option value="tag">Top tag</option>
+                      <option value="cluster">Cluster</option>
+                    </select>
+                  </label>
+                  <select id="web-count" hidden="">
+                    <option value="25">Top 25</option>
+                    <option value="40">Top 40</option>
+                    <option value="50" selected="">Top 50</option>
+                    <option value="60">Top 60</option>
+                    <option value="75">Top 75</option>
+                    <option value="80">Top 80</option>
+                  </select>
+                  <select id="web-links" hidden="">
+                    <option value="lastfm">Last.fm similar</option>
+                    <option value="session">Same session</option>
+                  </select>
+                  <div class="seg-group">
+                    <span class="seg-label">Additional counts</span>
+                    <div class="seg" role="group" aria-label="Additional counts">
+                      <button type="button" data-setting="web-count" data-value="40" aria-pressed="false">40</button>
+                      <button type="button" data-setting="web-count" data-value="60" aria-pressed="false">60</button>
+                      <button type="button" data-setting="web-count" data-value="80" aria-pressed="false">80</button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div id="pane-map" role="tabpanel" aria-labelledby="tab-pane-map" hidden="">
+            <section id="taste-section" class="anchor-section">
+              <p class="race-note" id="taste-status" hidden=""></p>
+              <div class="chart-card chart-card--full">
+                <div class="anim-head">
+                  <h3>Where your listening lives</h3>
+                  <div class="anim-controls">
+                    <button type="button" id="map-play">Play</button>
+                    <button type="button" class="secondary" id="map-reset" hidden="">Reset view</button>
+                    <div class="seg-group">
+                      <span class="seg-label">Show</span>
+                      <div class="seg" role="group" aria-label="Show">
+                        <button type="button" data-setting="map-mode" data-value="ever" aria-pressed="false">All so far</button>
+                        <button type="button" data-setting="map-mode" data-value="recent" aria-pressed="false">Last 30 days</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="web-legend" id="map-legend"></div>
+                <div class="race-host race-host--map">
+                  <canvas id="c-map" role="img" aria-label="Map of your top artists arranged by similarity, lighting up over time"></canvas>
+                  <div class="web-tip" id="map-tip" hidden=""></div>
+                </div>
+                <input type="range" id="map-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub through time">
+                <div class="race-ticks" id="map-ticks" aria-hidden="true"></div>
+                <p class="race-note">Dot size follows the Minutes/Plays toggle. Colors follow the Color setting (top Last.fm tag, or when you listened to the artist, weighted by how much). Hover a dot for details; scroll to zoom, drag to pan, double-click to reset. Zoom in to reveal more genre labels.</p>
+                <details class="advanced-settings">
+                  <summary>Advanced</summary>
+                  <div class="advanced-body">
+                    <label class="advanced-field">
+                      <span>Overlay</span>
+                      <select id="map-overlay" aria-label="Map overlay">
+                        <option value="none" selected="">No overlay</option>
+                        <option value="trail">Trail: last 30 days' center</option>
+                        <option value="trailAll">Trail: all-time center</option>
+                        <option value="explore">Glow explored territory</option>
+                      </select>
+                    </label>
+                    <label class="advanced-field">
+                      <span>Layout</span>
+                      <select id="map-layout" aria-label="How the map is arranged">
+                        <option value="similarity" selected="">Layout: similarity</option>
+                        <option value="genre">Layout: anchored by genre</option>
+                      </select>
+                    </label>
+                    <label class="advanced-field">
+                      <span>Colour</span>
+                      <select id="map-color" aria-label="What the dot colors mean">
+                        <option value="tag" selected="">Color: top tag</option>
+                        <option value="recency">Color: recency of listening</option>
+                        <option value="rank">Color: recency, ranked</option>
+                      </select>
+                    </label>
+                    <label class="advanced-field">
+                      <span>Labels</span>
+                      <select id="map-labels" aria-label="Which labels to show">
+                        <option value="artists">Labels: artist names</option>
+                        <option value="zones">Labels: genres</option>
+                        <option value="both" selected="">Labels: names + genres</option>
+                        <option value="none">Labels: none</option>
+                      </select>
+                    </label>
+                    <label class="advanced-field">
+                      <span>Genre labels</span>
+                      <select id="map-zonemode" aria-label="How genre labels behave">
+                        <option value="steady" selected="">Genre labels: steady</option>
+                        <option value="reactive">Genre labels: react to listening</option>
+                      </select>
+                    </label>
+                    <label class="advanced-field">
+                      <span>Undiscovered artists</span>
+                      <select id="map-ghosts" aria-label="What to do with artists you have not discovered yet">
+                        <option value="dim" selected="">Undiscovered: dimmed</option>
+                        <option value="hide">Undiscovered: hidden</option>
+                      </select>
+                    </label>
+                    <label class="advanced-field">
+                      <span>Playback duration</span>
+                      <select id="map-speed" aria-label="Playback speed">
+                        <option value="90">Slow (90 s)</option>
+                        <option value="45">Long (45 s)</option>
+                        <option value="22" selected="">Normal (22 s)</option>
+                        <option value="20">Fast (20 s)</option>
+                        <option value="10">Very fast (10 s)</option>
+                      </select>
+                    </label>
+                    <button type="button" class="secondary" id="map-restart">Restart</button>
+                    <select id="map-mode" aria-label="Which artists to light up" hidden="">
+                      <option value="ever" selected="">Everything heard so far</option>
+                      <option value="recent">Last 30 days</option>
+                    </select>
+                  </div>
+                </details>
+              </div>
+            </section>
+          </div>
         </div>
-        <div class="recent-wrap">
-          <table>
-            <thead><tr>
-              <th>Track</th>
-              <th>Artist</th>
-              <th>Album</th>
-              <th class="recent-time-head">Time (Central)</th>
-            </tr></thead>
-            <tbody id="tb-recent"></tbody>
-          </table>
+        <details class="advanced-settings">
+          <summary>Advanced views</summary>
+          <div class="advanced-body">
+            <div class="chart-card chart-card--full" id="walk-card" hidden="">
+              <div class="anim-head">
+                <h3>Daily map walk</h3>
+                <div class="anim-controls">
+                  <button type="button" class="secondary" id="walk-prev" aria-label="Previous day">‹</button>
+                  <input type="date" id="walk-date" aria-label="Walk start date">
+                  <button type="button" class="secondary" id="walk-next" aria-label="Next day">›</button>
+                  <select id="walk-span" aria-label="Length of the walk">
+                    <option value="1" selected="">One day</option>
+                    <option value="7">One week</option>
+                    <option value="0">All time</option>
+                  </select>
+                  <select id="walk-labels" aria-label="Genre labels on the walk">
+                    <option value="reactive" selected="">Genre labels: react to the walk</option>
+                    <option value="steady">Genre labels: steady</option>
+                    <option value="off">Genre labels: off</option>
+                  </select>
+                  <button type="button" class="secondary" id="walk-reset" hidden="">Reset view</button>
+                  <button type="button" id="walk-play">Play</button>
+                  <button type="button" class="secondary" id="walk-restart">Restart</button>
+                  <select id="walk-speed" aria-label="Playback speed">
+                    <option value="60">Slow (60 s)</option>
+                    <option value="30" selected="">Normal (30 s)</option>
+                    <option value="15">Fast (15 s)</option>
+                    <option value="120">Epic (2 min)</option>
+                    <option value="300">Marathon (5 min)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="race-host race-host--map">
+                <canvas id="c-walk" role="img" aria-label="A dot hopping between artists on the taste map, one play at a time"></canvas>
+                <div class="web-tip" id="walk-tip" hidden=""></div>
+              </div>
+              <input type="range" id="walk-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub through the plays">
+              <p class="race-note">Each hop is one play (30 s or longer) by an artist on the map (3+ plays), in order. Pick any date, a week, or all time. Hover a dot for details, click one to jump to its next play, scroll to zoom, drag to pan, double-click to reset.</p>
+            </div>
+            <div class="chart-card chart-card--full" id="cmp-card" hidden="">
+              <div class="anim-head">
+                <h3>Compare two periods</h3>
+                <div class="anim-controls">
+                  <button type="button" class="secondary" id="cmp-reset" hidden="">Reset view</button>
+                  <select id="cmp-preset" aria-label="Comparison preset">
+                    <option value="yoy90" selected="">Last 90 days vs a year earlier</option>
+                    <option value="prev30">Last 30 days vs the 30 before</option>
+                    <option value="year">This year vs last year</option>
+                    <option value="custom">Custom dates</option>
+                  </select>
+                </div>
+              </div>
+              <div class="cmp-dates">
+                <label class="cmp-a"><i></i>A <input type="date" id="cmp-a0"> to <input type="date" id="cmp-a1"></label>
+                <label class="cmp-b"><i></i>B <input type="date" id="cmp-b0"> to <input type="date" id="cmp-b1"></label>
+              </div>
+              <div class="web-legend">
+                <span><i style="background:#38bdf8"></i>more in A</span>
+                <span><i style="background:#e9d5ff"></i>about the same</span>
+                <span><i style="background:#fb923c"></i>more in B</span>
+                <span>Dot size = share of that period's listening</span>
+              </div>
+              <div class="race-host race-host--map">
+                <canvas id="c-cmp" role="img" aria-label="Taste map coloured by how listening shifted between two periods"></canvas>
+                <div class="web-tip" id="cmp-tip" hidden=""></div>
+              </div>
+              <div class="cmp-lists" id="cmp-lists"></div>
+            </div>
+          </div>
+        </details>
+      </section>
+      <section id="artist" class="anchor-section">
+        <div class="section-title">
+          <h2>Artist deep dive</h2>
+          <span>Search an artist to see their monthly listening</span>
         </div>
-      </div>
-    </div>
-    </section>
-
-    <section id="rankings" class="anchor-section">
-    <div class="section-title">
-      <h2>Rankings</h2>
-      <span>Your favorite artists, albums, and tracks</span>
-    </div>
-
-    <div class="rank-card" data-section="artists">
-      <div class="rank-head">
-        <h3>Artists</h3>
-        <input type="search" id="srch-artists" placeholder="Search artists…" />
-      </div>
-      <div class="podium" id="pod-artists"></div>
-      <div class="list">
-        <div class="row head">
-          <span></span><span>Name</span>
-          <span class="num-head" id="hd-artists-2">Streams</span>
-          <span class="num-head" id="hd-artists-3">Minutes</span>
+        <div class="chart-card chart-card--full chart-card--tall">
+          <div class="artist-controls">
+            <input id="artist-input" list="artist-dl" type="search" placeholder="Search or pick an artist…">
+            <datalist id="artist-dl"></datalist>
+            <p id="artist-blurb"></p>
+          </div>
+          <div class="artist-chart-host chart-canvas-wrap chart-canvas-wrap--line">
+            <canvas id="c-artist"></canvas>
+          </div>
         </div>
-        <div id="list-artists"></div>
-      </div>
-    </div>
-
-    <div class="rank-card" data-section="albums">
-      <div class="rank-head">
-        <h3>Albums</h3>
-        <input type="search" id="srch-albums" placeholder="Search albums…" />
-      </div>
-      <div class="podium" id="pod-albums"></div>
-      <div class="list">
-        <div class="row head">
-          <span></span><span>Album</span><span class="artist-head">Artist</span>
-          <span class="num-head" id="hd-albums-metric">Minutes</span>
+      </section>
+      <section id="recent-plays" class="anchor-section">
+        <div class="section-title">
+          <h2>Recently spun</h2>
+          <span>Your last 10 plays</span>
         </div>
-        <div id="list-albums"></div>
-      </div>
-    </div>
-
-    <div class="rank-card" data-section="tracks">
-      <div class="rank-head">
-        <h3>Tracks</h3>
-        <input type="search" id="srch-tracks" placeholder="Search tracks…" />
-      </div>
-      <div class="podium" id="pod-tracks"></div>
-      <div class="list">
-        <div class="row head">
-          <span></span><span>Track</span><span class="artist-head">Artist</span>
-          <span class="num-head" id="hd-tracks-metric">Minutes</span>
+        <div class="rankings-stack" style="max-width:min(920px,100%);margin:0 auto;">
+          <div class="table-card" style="max-width:none;">
+            <div class="table-head">
+              <h3>Recent plays</h3>
+            </div>
+            <div class="recent-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Track</th>
+                    <th>Artist</th>
+                    <th>Album</th>
+                    <th class="recent-time-head">Time (Central)</th>
+                  </tr>
+                </thead>
+                <tbody id="tb-recent"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
-        <div id="list-tracks"></div>
-      </div>
+      </section>
     </div>
-    </section>
-  </div>
-
-  <script src="/dashboard.js"></script>
-</body>
+    <script src="/dashboard.js"></script>
+  </body>
 </html>

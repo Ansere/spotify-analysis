@@ -179,10 +179,10 @@ def pull_live() -> bool:
 
 
 def pull_exports() -> tuple[bool, str]:
-    """Download the data repo's yearly `Streaming_History_Audio_*.json` export files that are
-    missing locally. An existing local file is never replaced, even if the repo's copy differs:
-    exports are read-only once written (a new export arrives as a new file), and the local copy
-    stays authoritative. The live buffer is handled by `pull_live`. Best-effort: returns
+    """Download the data repo's yearly `Streaming_History_Audio_*.json` and
+    `Streaming_History_Video_*.json` export files that are missing locally. An existing local
+    file is never replaced, even if the repo's copy differs: exports are read-only once written
+    (a new export arrives as a new file), and the local copy stays authoritative. The live buffer is handled by `pull_live`. Best-effort: returns
     (False, msg) on any failure without raising, leaving existing local files untouched."""
     repo = (os.environ.get("DATA_REPO") or "").strip()
     token = (os.environ.get("DATA_REPO_TOKEN") or "").strip()
@@ -197,7 +197,8 @@ def pull_exports() -> tuple[bool, str]:
         remote = [
             t for t in r.json().get("tree", [])
             if t.get("type") == "blob" and "/" not in t["path"]
-            and t["path"].startswith("Streaming_History_Audio_") and t["path"].endswith(".json")
+            and t["path"].startswith(("Streaming_History_Audio_", "Streaming_History_Video_"))
+            and t["path"].endswith(".json")
             and t["path"] != LIVE_FILENAME
         ]
         HISTORY_DIR.mkdir(parents=True, exist_ok=True)
