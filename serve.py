@@ -11,6 +11,7 @@ import queue
 import socket
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -91,9 +92,17 @@ def newest_source_mtime() -> float:
     paths = spotify_sync.history_files(BASE / "music-history")
     # The bundle also depends on the build code and the art/Last.fm caches.
     paths += [str(BASE / n) for n in ("build_dashboard.py", "art_cache.json", "lastfm_cache.json")]
+    now = time.time()
     for fp in paths:
         try:
-            mtimes.append(Path(fp).stat().st_mtime)
+            m = Path(fp).stat().st_mtime
+            if m > now + 60:
+                # An unzipped export can carry mtimes hours in the future, which makes
+                # every page load look stale and rebuild. Reset it to now, like `touch`.
+                logger.warning("%s has a future mtime; resetting it to now", fp)
+                os.utime(fp)
+                m = now
+            mtimes.append(m)
         except OSError:
             continue
     return max(mtimes) if mtimes else 0.0

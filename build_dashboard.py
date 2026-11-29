@@ -52,9 +52,7 @@ def parse_ts(s: str) -> datetime | None:
     if not s:
         return None
     try:
-        if s.endswith("Z"):
-            return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return datetime.fromisoformat(s)  # handles a trailing "Z" (Python 3.11+); much faster than strptime
     except ValueError:
         return None
 
